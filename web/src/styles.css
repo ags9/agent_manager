@@ -1,0 +1,352 @@
+@import "@fontsource-variable/inter";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/tasa-orbiter";
+
+/* Steward — the look. The "Dusk" palette: purple-gray surfaces, warm white text, an amber accent,
+   square corners, mono micro-labels. Dark is the default; .light on <html> switches every token.
+   Pages use the short names at the end of this block (--ink, --line, --surface, …), which are
+   aliases onto the palette, so a page never names a hex color. */
+
+:root {
+  --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'Geist Mono Variable', 'Geist Mono', 'JetBrains Mono', monospace;
+  --font-display: 'TASA Orbiter Variable', 'TASA Orbiter', system-ui, sans-serif;
+}
+
+:root {
+  color-scheme: dark;
+
+  /* ── Amber accent scale (brand — distinct from Dracula orange) ── */
+  --amber-50:  #FFF8EB;
+  --amber-100: #FEECC1;
+  --amber-200: #FDD889;
+  --amber-300: #F5B731;
+  --amber-400: #E89B2D;
+  --amber-500: #D4891A;
+  --amber-600: #B06E0A;
+  --amber-700: #7D4E07;
+
+  /* ── Semantic accent ──
+     All derived states use color-mix() so a custom --accent
+     (Settings → Appearance) propagates to hover/dim/glow/border. */
+  --accent: #E89B2D;
+  /* Text/icon color ON accent-filled surfaces (session 032b): one
+     token instead of the drifted mix of #000 and theme text vars —
+     theme text is near-white in dark mode, which made some accent
+     buttons white-text and others black-text. Black clears AA on
+     every accent preset; revisit per-preset if a dark accent ships. */
+  --on-accent: #000000;
+  --accent-soft: color-mix(in srgb, var(--accent) 80%, white);
+  --accent-hover: color-mix(in srgb, var(--accent) 85%, black);
+  --accent-active: color-mix(in srgb, var(--accent) 68%, black);
+  --accent-dim: color-mix(in srgb, var(--accent) 10%, transparent);
+  --accent-glow: color-mix(in srgb, var(--accent) 6%, transparent);
+
+  /* ── Dracula pastel palette (enterprise-toned) ── */
+  --dusk-purple: #B48AF0;
+  --dusk-pink:   #E871A8;
+  --dusk-cyan:   #7CCCEE;
+  --dusk-green:  #5AE08A;
+  --dusk-orange: #F0A86A;
+  --dusk-red:    #F06868;
+  --dusk-yellow: #E0E880;
+
+  /* ── Dark surfaces (Dracula purple-gray, deepened) ── */
+  --bg-root:       #13141E;
+  --bg-surface:    #1A1B26;
+  --bg-card:       #252636;
+  --bg-card-hover: #282A38;
+  --bg-subtle:     #171824;
+  --bg-overlay:    rgba(19, 20, 30, 0.85);
+
+  /* ── Dark borders ── */
+  --border-default: #2C2E3E;
+  --border-hover:   #44475A;
+  --border-active:  color-mix(in srgb, var(--accent) 35%, transparent);
+  --border-divider: #232536;
+
+  /* ── Dark text (Dracula's warm white + comment scale) ── */
+  --text-primary:   #F8F8F2;
+  --text-secondary: #BBBFD2;
+  --text-muted:     #8891B0;
+  --text-dim:       #6E76A0;
+
+  /* ── Module accents (from Dracula palette, toned down) ── */
+  --accent-connections: #6272A4;
+  --accent-pipelines:  #7CCCEE;
+  --accent-syntropy:   #B48AF0;
+  --accent-dashboards: #B48AF0;
+  --accent-agents:     #B48AF0;
+  --accent-reports:    #F0A86A;
+  --accent-email:      #E871A8;
+  --accent-workflows:  #5AE08A;
+  --accent-call:       #B48AF0;
+
+  /* ── Status (Dracula-derived, slightly desaturated) ── */
+  --status-success: #5AE08A;
+  --status-warning: #E89B2D;
+  --status-error:   #F06868;
+  --status-info:    #7CCCEE;
+  --status-neutral: #6272A4;
+
+  /* ── Status tints (banner/badge backgrounds) ── */
+  --status-success-dim: color-mix(in srgb, var(--status-success) 12%, transparent);
+  --status-error-dim:   color-mix(in srgb, var(--status-error) 12%, transparent);
+  --status-warning-dim: color-mix(in srgb, var(--status-warning) 12%, transparent);
+  --status-info-dim:    color-mix(in srgb, var(--status-info) 12%, transparent);
+
+  /* ── Aliases for names already used in components ──
+     (Previously undefined — resolved to nothing. Defined once here;
+     they track their targets per-theme automatically because var()
+     resolves at use time.) */
+  --purple:          var(--accent-syntropy);
+  --accent-positive: var(--status-success);
+  --bg-primary:      var(--bg-surface);
+  --bg-elevated:     var(--bg-card-hover);
+  --bg-input:        var(--input);
+
+  /* ── Purpose-named subtle backgrounds ──
+     Migration targets for the ~47 files misusing --sidebar-item-hover
+     as a generic subtle background (see Session 7 Lesson 2). */
+  --bg-pill:         var(--bg-subtle);
+  --bg-badge:        var(--bg-subtle);
+  --bg-hover-subtle: var(--bg-card-hover);
+
+  /* ── Interactive ── */
+  --interactive-default:      #F8F8F2;
+  --interactive-hover:        #FFFFFF;
+  --interactive-primary:      var(--accent);
+  --interactive-primary-hover: var(--accent-hover);
+
+  /* ── Radii (brutalist: sharp corners) ── */
+  --radius: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-full: 9999px;
+
+  /* ── Shadows (purple-tinted for depth) ── */
+  --shadow-sm:  0 1px 2px rgba(10, 10, 20, 0.30);
+  --shadow-md:  0 4px 16px rgba(10, 10, 20, 0.40);
+  --shadow-lg:  0 8px 32px rgba(10, 10, 20, 0.50);
+  --shadow-glow: 0 0 20px var(--accent-glow);
+  --shadow-accent: 0 0 30px var(--accent-dim);
+
+  /* ── Spacing ── */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
+  --space-12: 48px; --space-16: 64px;
+
+  /* ── Tailwind bridge ── */
+  --background: var(--bg-root);
+  --foreground: var(--text-primary);
+  --card: var(--bg-card);
+  --card-foreground: var(--text-primary);
+  --muted: var(--bg-subtle);
+  --muted-foreground: var(--text-secondary);
+  --border: var(--border-default);
+  --input: #232536;
+  --ring: var(--accent);
+  --primary: var(--interactive-primary);
+  --primary-foreground: #13141E;
+  --secondary: var(--bg-card);
+  --secondary-foreground: var(--text-primary);
+  --destructive: var(--status-error);
+  --destructive-foreground: #F8F8F2;
+  --accent-foreground: var(--text-primary);
+  --sidebar-bg: var(--bg-root);
+  --sidebar-foreground: var(--text-primary);
+
+  --sidebar-item-hover:    #252738;
+  --sidebar-item-active:   rgba(232, 155, 45, 0.08);
+  --sidebar-divider:       #2C2D3A;
+  --sidebar-toggle-bg:     #1E2030;
+  --sidebar-toggle-active: #353848;
+}
+
+
+/* ══════════════════════════════════════════════════════════════════════
+   LIGHT THEME — Dusk Light (lavender-tinted whites)
+   ══════════════════════════════════════════════════════════════════════ */
+
+.light {
+  color-scheme: light;
+
+  /* ── Light accent ──
+     Only --accent itself changes; hover/dim/glow derive via the
+     color-mix() expressions inherited from :root. */
+  --accent: #D4891A;
+  --accent-dim: color-mix(in srgb, var(--accent) 7%, transparent);
+  --accent-glow: color-mix(in srgb, var(--accent) 4%, transparent);
+
+  /* ── Light surfaces ──
+     Hierarchy: root → surface (white) → card (lavender) → pills/badges
+     Every child must contrast against its parent.
+
+     root       #FAFAFE  — page bg, sidebar bg
+     surface    #FFFFFF  — content area (white canvas)
+     card       #ECEAF4  — cards float on white
+     card-hover #E3E1ED  — card hover darkens slightly
+     subtle     #DDDBE8  — pill/badge bg, inputs (darker than card)
+  */
+  --bg-root:       #FAFAFE;
+  --bg-surface:    #FFFFFF;
+  --bg-card:       #ECEAF4;
+  --bg-card-hover: #E3E1ED;
+  --bg-subtle:     #DDDBE8;
+  --bg-overlay:    rgba(26, 27, 38, 0.20);
+
+  /* ── Light borders ──
+     default: visible on white (#FFFFFF) AND on card (#ECEAF4)
+     hover: noticeably darker for interaction feedback
+  */
+  --border-default: #C8C5D5;
+  --border-hover:   #B0ADBE;
+  --border-active:  color-mix(in srgb, var(--accent) 35%, transparent);
+  --border-divider: #D8D6E3;
+
+  /* ── Light text ──
+     Verified against bg-card (#ECEAF4). This app renders muted/dim
+     text at 9–13px, so WCAG AA requires ≥4.5:1 (the 3:1 large-text
+     exemption never applies at these sizes).
+     primary   #1A1B26  → 12.8:1 ✓
+     secondary #4D5580  →  5.8:1 ✓
+     muted     #5E6690  →  4.9:1 ✓ (descriptions)
+     dim       #6E749A  →  4.5:1 ✓ (pills, badges, timestamps)
+  */
+  --text-primary:   #1A1B26;
+  --text-secondary: #4D5580;
+  --text-muted:     #5E6690;
+  --text-dim:       #6E749A;
+
+  /* ── Status — Dracula hues tuned for light bg ── */
+  --status-success: #1D9E50;
+  --status-warning: #B06E0A;
+  --status-error:   #CD3B3B;
+  --status-info:    #2E7EBF;
+  --status-neutral: #6E749A;
+
+  /* Previously missing — dark values (#F8F8F2 / #FFFFFF) would be
+     invisible on light surfaces. */
+  --interactive-default: #1A1B26;
+  --interactive-hover:   #000000;
+
+  /* ── Module accents — deeper for light bg ── */
+  --accent-connections: #8086A8;
+  --accent-pipelines:  #2E7EBF;
+  --accent-syntropy:   #8B5CF6;
+  --accent-dashboards: #8B5CF6;
+  --accent-agents:     #8B5CF6;
+  --accent-reports:    #D4891A;
+  --accent-email:      #C44B7D;
+  --accent-workflows:  #1D9E50;
+  --accent-call:       #8B5CF6;
+
+  /* ── Interactive ── */
+  --interactive-primary:       var(--accent);
+  --interactive-primary-hover: var(--accent-hover);
+
+  /* ── Shadows ── */
+  --shadow-sm:  0 1px 2px rgba(26, 27, 38, 0.05);
+  --shadow-md:  0 4px 12px rgba(26, 27, 38, 0.07);
+  --shadow-lg:  0 8px 24px rgba(26, 27, 38, 0.11);
+  --shadow-glow: 0 0 16px var(--accent-glow);
+  --shadow-accent: 0 0 24px var(--accent-dim);
+
+  /* ── Tailwind bridge ── */
+  --background: var(--bg-root);
+  --foreground: var(--text-primary);
+  --card: var(--bg-card);
+  --card-foreground: var(--text-primary);
+  --muted: var(--bg-subtle);
+  --muted-foreground: var(--text-secondary);
+  --border: var(--border-default);
+  --input: #DDDBE8;
+  --ring: var(--accent);
+  --primary: var(--interactive-primary);
+  --primary-foreground: #FFFFFF;
+  --secondary: var(--bg-subtle);
+  --secondary-foreground: var(--text-primary);
+  --destructive: var(--status-error);
+  --destructive-foreground: #FFFFFF;
+  --accent-foreground: var(--text-primary);
+  --sidebar-bg: #FFFFFF;
+  --sidebar-foreground: var(--text-primary);
+
+  /* sidebar-item-hover is used globally for pills/badges/toggles on cards.
+     Must be visibly darker than bg-card (#ECEAF4). */
+  --sidebar-item-hover:    #DDDBE8;
+  --sidebar-item-active:   rgba(212, 137, 26, 0.08);
+  --sidebar-divider:       #C8C5D5;
+  --sidebar-toggle-bg:     #DDDBE8;
+  --sidebar-toggle-active: #C8C5D5;
+}
+
+/* ── Short names used by the pages ── */
+:root {
+  --paper: var(--bg-root); --surface: var(--bg-card); --surface-2: var(--bg-card-hover); --sunk: var(--bg-subtle);
+  --ink: var(--text-primary); --ink-2: var(--text-secondary); --ink-3: var(--text-muted); --line: var(--border-default); --line-2: var(--border-hover);
+  --green: var(--status-success); --green-soft: var(--status-success-dim); --amber: var(--status-warning); --amber-soft: var(--status-warning-dim);
+  --red: var(--status-error); --red-soft: var(--status-error-dim); --blue: var(--status-info); --blue-soft: var(--status-info-dim);
+  --violet: var(--accent-agents); --violet-soft: color-mix(in srgb, var(--accent-agents) 12%, transparent);
+  --sans: var(--font-sans); --serif: var(--font-display); --mono: var(--font-mono); --shadow: none;
+}
+
+/* ── Base ── */
+*, *::before, *::after { box-sizing: border-box; border-color: var(--border-default); }
+html, body { height: 100%; margin: 0; }
+body { font-family: var(--font-sans); font-size: 13px; line-height: 1.5; background: var(--bg-root); color: var(--text-primary); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
+h1, h2, h3 { font-family: var(--font-display); font-weight: 700; margin: 0; color: var(--text-primary); text-rendering: geometricPrecision; }
+h1 { font-size: 40px; letter-spacing: -0.03em; line-height: 1.05; } h2 { font-size: 24px; letter-spacing: -0.02em; line-height: 1.2; } h3 { font-family: var(--font-sans); font-size: 15px; font-weight: 600; letter-spacing: -0.005em; }
+p { margin: 0; } a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
+input, textarea, select { font-family: var(--font-mono); } button { font-family: inherit; }
+code, pre, .mono { font-family: var(--font-mono); font-size: 12px; } pre { margin: 0; white-space: pre-wrap; word-break: break-word; }
+::selection { background: var(--accent-dim); }
+input:focus-visible, select:focus-visible, textarea:focus-visible { border-color: var(--border-active) !important; box-shadow: var(--shadow-glow) !important; outline: none; }
+input[type='checkbox'] { accent-color: var(--accent); }
+
+/* ── The page contract: one module line, one heading at one size, one description, actions on the right ── */
+.page { max-width: 1100px; margin: 0 auto; padding: 0 48px 64px; min-height: 100%; } .page.wide { max-width: 1400px; }
+.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding-top: 40px; margin-bottom: 28px; } .page-head .grow { flex: 1; min-width: 0; }
+.eyebrow { font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); margin-bottom: 6px; }
+.eyebrow a { color: var(--text-secondary); }
+.page-head .eyebrow { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+.page-head .eyebrow::before { content: '>'; font-weight: 700; color: var(--accent); padding: 1px 8px; border: 1px solid var(--accent); letter-spacing: 0; }
+.page.wide .page-head h1 { font-size: 24px; letter-spacing: -0.02em; line-height: 1.2; }
+.lead { color: var(--text-secondary); font-size: 13px; line-height: 1.6; max-width: 720px; margin-top: 10px; }
+.muted { color: var(--text-muted); } .small { font-size: 12px; } .grow { flex: 1; min-width: 0; } .truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row { display: flex; align-items: center; gap: 10px; } .stack { display: flex; flex-direction: column; gap: 12px; }
+.section-title { font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); margin: 28px 0 12px; }
+
+.card { background: var(--bg-card); border: 1px solid var(--border-default); } .card.pad { padding: 20px; }
+a.card:hover, .card.click:hover { border-color: var(--border-hover); background: var(--bg-card-hover); }
+
+/* ── The one button: mono, upper case; primary is the accent with black text ── */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 14px; border: 1px solid var(--border-default); border-radius: 0; background: var(--bg-card); color: var(--text-primary); font-family: var(--font-mono); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; cursor: pointer; white-space: nowrap; transition: background 120ms ease, border-color 120ms ease, color 120ms ease; }
+.btn:hover:not(:disabled) { border-color: var(--border-hover); background: var(--bg-card-hover); text-decoration: none; } .btn:disabled { opacity: 0.5; cursor: default; }
+.btn.primary, .btn.warn { background: var(--accent); border-color: transparent; color: var(--on-accent); } .btn.primary:hover:not(:disabled), .btn.warn:hover:not(:disabled) { background: var(--accent-hover); border-color: transparent; }
+.btn.danger { background: transparent; color: var(--status-error); border-color: color-mix(in srgb, var(--status-error) 40%, transparent); } .btn.danger:hover:not(:disabled) { background: var(--status-error-dim); border-color: color-mix(in srgb, var(--status-error) 40%, transparent); }
+.btn.quiet { border-color: transparent; background: transparent; color: var(--text-muted); } .btn.quiet:hover:not(:disabled) { color: var(--text-primary); background: var(--bg-hover-subtle); border-color: transparent; }
+.btn.sm { height: 26px; padding: 0 10px; font-size: 10px; }
+
+.field { display: flex; flex-direction: column; gap: 4px; } .label { font-family: var(--font-mono); font-size: 10px; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); } .hint { font-size: 11px; line-height: 1.5; color: var(--text-dim); }
+.input { width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--border-default); border-radius: 0; background: var(--input); color: var(--text-primary); font-family: var(--font-mono); font-size: 12px; outline: none; }
+.input::placeholder { color: var(--text-dim); } textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height: 1.5; } .input:disabled { color: var(--text-muted); opacity: 0.8; }
+
+.chip { display: inline-flex; align-items: center; gap: 5px; padding: 1px 6px; border: 1px solid var(--border-default); font-family: var(--font-mono); font-size: 10px; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); white-space: nowrap; line-height: 1.5; }
+.chip.green { color: var(--status-success); border-color: color-mix(in srgb, var(--status-success) 45%, transparent); background: var(--status-success-dim); }
+.chip.amber { color: var(--status-warning); border-color: color-mix(in srgb, var(--status-warning) 45%, transparent); background: var(--status-warning-dim); }
+.chip.red { color: var(--status-error); border-color: color-mix(in srgb, var(--status-error) 45%, transparent); background: var(--status-error-dim); }
+.chip.violet { color: var(--violet); border-color: color-mix(in srgb, var(--violet) 45%, transparent); background: var(--violet-soft); }
+.chip.blue { color: var(--status-info); border-color: color-mix(in srgb, var(--status-info) 45%, transparent); background: var(--status-info-dim); }
+.chip.mono { text-transform: none; letter-spacing: 0; background: var(--accent-dim); border-color: transparent; color: var(--text-secondary); font-size: 11px; }
+
+.table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.table th { text-align: left; font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-dim); padding: 8px 12px; border-bottom: 1px solid var(--border-default); font-weight: 600; }
+.table td { padding: 9px 12px; border-bottom: 1px solid var(--border-divider); vertical-align: middle; } .table tr:last-child td { border-bottom: none; } .table tr.click { cursor: pointer; } .table tr.click:hover td { background: var(--bg-card-hover); }
+.num { font-family: var(--font-mono); font-size: 12px; text-align: right; }
+.empty { padding: 48px 24px; text-align: center; color: var(--text-muted); font-size: 13px; } .card.empty { background: none; border-style: dashed; } .empty h3 { color: var(--text-primary); margin-bottom: 6px; }
+.prose { font-size: 13px; line-height: 1.65; color: var(--text-primary); white-space: pre-wrap; word-break: break-word; }
+.spin { animation: spin 1s linear infinite; } @keyframes spin { to { transform: rotate(360deg); } }
+.page > a.back { display: inline-flex; align-items: center; gap: 6px; padding-top: 18px; margin-bottom: -18px; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); } .page > a.back:hover { color: var(--text-primary); text-decoration: none; }

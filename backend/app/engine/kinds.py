@@ -1,0 +1,88 @@
+"""The step kinds a workflow may use. This registry is the single source: the designer draws its palette and
+its panels from it, the validator checks a definition against it, and the executor dispatches on it."""
+
+# field types: text · textarea · number · select · toggle · agent · node · nodes · inputs
+KINDS: dict[str, dict] = {
+    "trigger.manual": {
+        "label": "Start", "category": "trigger", "entry": True, "handles": ["out"],
+        "description": "A person starts the run and supplies its inputs.",
+        "fields": [{"key": "inputs", "label": "Inputs asked at start", "type": "inputs", "help": "Each input is available to later steps as {{inputs.name}}."}],
+    },
+    "agent.task": {
+        "label": "Agent task", "category": "agent", "handles": ["out", "failed"],
+        "description": "An agent the platform runs: its instructions, this prompt, its model. The output is text.",
+        "fields": [
+            {"key": "agent_id", "label": "Agent", "type": "agent", "agent_kind": "prompt", "required": True},
+            {"key": "task", "label": "Task name", "type": "text", "required": True, "help": "A short stable name, e.g. write_spec. The agent's track record is kept per task."},
+            {"key": "prompt", "label": "Prompt", "type": "textarea", "required": True, "help": "Refer to earlier steps with {{inputs.name}} and {{steps.step_id.text}}."},
+        ],
+    },
+    "agent.external": {
+        "label": "Hand off to a coding agent", "category": "agent", "handles": ["out", "failed"],
+        "description": "A job handed to an outside coding agent. The deliverable is a change set: a branch, a diff, a pull request.",
+        "fields": [
+            {"key": "agent_id", "label": "Agent", "type": "agent", "agent_kind": "external", "required": True},
+            {"key": "task", "label": "Task name", "type": "text", "required": True},
+            {"key": "repository", "label": "Repository", "type": "text", "required": True},
+            {"key": "instruction", "label": "Instruction", "type": "textarea", "required": True},
+        ],
+    },
+    "human.approval": {
+        "label": "Approval", "category": "human", "handles": ["approved", "changes", "rejected"],
+        "description": "A person decides, seeing what the agent saw and produced. Approve, send back with a note, or reject.",
+        "fields": [
+            {"key": "title", "label": "Title", "type": "text", "required": True},
+            {"key": "question", "label": "What is being decided", "type": "textarea"},
+            {"key": "subject", "label": "The work being judged", "type": "node", "required": True, "help": "The step whose output the approver accepts, edits or sends back."},
+            {"key": "context", "label": "Also show", "type": "nodes", "help": "Other steps whose output helps the decision."},
+            {"key": "if_wrong", "label": "If this is wrong", "type": "textarea", "help": "What happens downstream if the approver is mistaken. Shown on the approval."},
+            {"key": "role", "label": "Who may decide", "type": "select", "options": ["approver", "lead", "admin"], "default": "approver"},
+            {"key": "gate", "label": "Gate", "type": "select", "options": ["always", "by_track_record"], "default": "always",
+             "help": "always: a person decides every time. by_track_record: passes without a person only where an admin has granted this agent autonomy on this task."},
+            {"key": "four_eyes", "label": "Four eyes", "type": "toggle", "help": "The person who started the run may not decide this gate."},
+            {"key": "due_hours", "label": "Due within (hours)", "type": "number", "help": "Past this, admins are told. The run keeps waiting."},
+        ],
+    },
+    "system.action": {
+        "label": "System action", "category": "system", "handles": ["ok", "failed"],
+        "description": "Something done in a connected system. Until a connector is installed for the action, it is simulated and says so.",
+        "fields": [
+            {"key": "action", "label": "Action", "type": "select", "options": ["ci.run", "deploy", "ticket.comment"], "required": True},
+            {"key": "target", "label": "Target", "type": "text", "help": "A pipeline, an environment, or a ticket."},
+            {"key": "detail", "label": "Detail", "type": "textarea"},
+            {"key": "simulate_result", "label": "Simulated result", "type": "select", "options": ["pass", "fail"], "default": "pass", "help": "Only used while the action is simulated."},
+        ],
+    },
+    "control.branch": {
+        "label": "Branch", "category": "control", "handles": ["then", "else"],
+        "description": "Continue one way or the other on a value from an earlier step.",
+        "fields": [
+            {"key": "value", "label": "Value", "type": "text", "required": True, "help": "e.g. {{steps.review.text}}"},
+            {"key": "op", "label": "Test", "type": "select", "options": ["contains", "equals", "not_empty"], "default": "contains"},
+            {"key": "against", "label": "Against", "type": "text"},
+        ],
+    },
+    "control.wait": {
+        "label": "Wait for event", "category": "control", "handles": ["out"],
+        "description": "The run pauses until the named event is sent to it.",
+        "fields": [{"key": "event", "label": "Event name", "type": "text", "required": True}],
+    },
+    "notify": {
+        "label": "Notify", "category": "notify", "handles": ["out"],
+        "description": "Tell people in the app. Outside channels arrive with their connectors.",
+        "fields": [
+            {"key": "to_role", "label": "To", "type": "select", "options": ["starter", "member", "approver", "lead", "admin"], "default": "starter"},
+            {"key": "title", "label": "Title", "type": "text", "required": True},
+            {"key": "message", "label": "Message", "type": "textarea"},
+        ],
+    },
+}
+
+CATEGORIES = [
+    {"id": "trigger", "label": "Start"}, {"id": "agent", "label": "Agents"}, {"id": "human", "label": "People"},
+    {"id": "system", "label": "Systems"}, {"id": "control", "label": "Control"}, {"id": "notify", "label": "Notify"},
+]
+
+
+def default_handle(kind: str) -> str:
+    return KINDS[kind]["handles"][0]

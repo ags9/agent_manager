@@ -1,0 +1,96 @@
+"""Tests run against a real Postgres (steward_test), with the tables emptied before each test."""
+import os
+
+os.environ["STEWARD_DATABASE_URL"] = os.environ.get("STEWARD_TEST_DATABASE_URL", "postgresql+psycopg2://steward:steward@localhost:5432/steward_test")
+os.environ["STEWARD_WORKER_INTERVAL_SECONDS"] = "0"
+os.environ["STEWARD_AUTONOMY_STREAK"] = "3"
+
+import pytest  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import text  # noqa: E402
+
+from app import models  # noqa: E402,F401
+from app.db import Base, SessionLocal, engine  # noqa: E402
+from app.main import app  # noqa: E402
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _schema():
+    Base.metadata.drop_all(engine)
+    Base.metadata.create_all(engine)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def _clean():
+    with engine.begin() as c:
+        c.execute(text("TRUNCATE " + ", ".join(t.name for t in Base.metadata.sorted_tables) + " CASCADE"))
+    yield
+
+
+@pytest.fixture()
+def db():
+    with SessionLocal() as s:
+        yield s
+
+
+class Api:
+    """A signed-in client. `as_(email)` returns the same API as another person."""
+    def __init__(self, client: TestClient, token: str | None = None):
+        self.client, self.token = client, token
+
+    def _h(self):
+        return {"Authorization": f"Bearer {self.token}"} if self.token else {}
+
+    def get(self, url, **kw):
+        return self.client.get(url, headers=self._h(), **kw)
+
+    def post(self, url, json=None, **kw):
+        return self.client.post(url, headers=self._h(), json=json if json is not None else {}, **kw)
+
+    def put(self, url, json=None, **kw):
+        return self.client.put(url, headers=self._h(), json=json if json is not None else {}, **kw)
+
+    def patch(self, url, json=None, **kw):
+        return self.client.patch(url, headers=self._h(), json=json if json is not None else {}, **kw)
+
+    def delete(self, url, **kw):
+        return self.client.delete(url, headers=self._h(), **kw)
+
+    def add(self, name: str, role: str) -> "Api":
+        email = f"{name.lower()}@example.com"
+        assert self.post("/api/users", {"name": name, "email": email, "password": "password-1", "role": role}).status_code == 200
+        tok = self.client.post("/api/auth/login", json={"email": email, "password": "password-1"}).json()["token"]
+        return Api(self.client, tok)
+
+
+@pytest.fixture()
+def admin() -> Api:
+    client = TestClient(app)
+    r = client.post("/api/auth/register", json={"organization": "Acme Engineering", "name": "Ada Admin", "email": "ada@example.com", "password": "password-1"})
+    assert r.status_code == 200, r.text
+    return Api(client, r.json()["token"])
+
+
+@pytest.fixture()
+def workflow(admin: Api) -> dict:
+    r = admin.post("/api/workflows", {"name": "Ticket to tested change", "template": "ticket_to_tested_change"})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+INPUTS = {"ticket_title": "Let agents reassign a ticket", "ticket_body": "Support agents need to move a ticket to another team.", "repository": "acme/service-desk"}
+
+
+def start(api: Api, wf: dict, **inputs) -> dict:
+    r = api.post(f"/api/workflows/{wf['id']}/runs", {"inputs": INPUTS | inputs})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def waiting(api: Api) -> list[dict]:
+    return api.get("/api/approvals").json()["approvals"]
+
+
+def decide(api: Api, approval_id: str, decision: str = "approve", **kw):
+    return api.post(f"/api/approvals/{approval_id}/decide", {"decision": decision, **kw})
