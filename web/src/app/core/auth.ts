@@ -6,7 +6,7 @@ import { catchError, throwError } from 'rxjs';
 import { Api } from './api';
 
 export interface User { id: string; email: string; name: string; role: 'member' | 'approver' | 'lead' | 'admin'; organization?: string }
-const KEY = 'steward.token';
+const KEY = 'agent_manager.token';
 const ORDER = ['member', 'approver', 'lead', 'admin'];
 
 @Injectable({ providedIn: 'root' })

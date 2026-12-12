@@ -1,4 +1,4 @@
-# Steward (working name)
+# Agent Manager
 
 An agent platform where agents do the work and people stay answerable for it. First slice: software delivery,
 from a ticket to a tested change, with a person deciding at the specification and at the change.
@@ -30,9 +30,9 @@ and ticket comments (no connectors yet), and all text from the stub model.
 Needs Python 3.12+, Node 22+, PostgreSQL 16+.
 
 ```bash
-createuser steward --pwprompt        # password: steward (or set STEWARD_DATABASE_URL)
-createdb steward_dev -O steward
-createdb steward_test -O steward
+createuser agent_manager --pwprompt  # password: agent_manager (or set AGENT_MANAGER_DATABASE_URL)
+createdb agent_manager_dev -O agent_manager
+createdb agent_manager_test -O agent_manager
 
 cd backend
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
@@ -47,13 +47,13 @@ npx ng serve                          # http://localhost:4200, proxies /api to :
 The first person to open the app names the organization and becomes its admin. Create the template workflow from
 the home page and start a run; it works at once on the stub model.
 
-Settings are environment variables prefixed `STEWARD_`: `DATABASE_URL`, `SECRET_KEY` (set this outside development),
+Settings are environment variables prefixed `AGENT_MANAGER_`: `DATABASE_URL`, `SECRET_KEY` (set this outside development),
 `AUTONOMY_STREAK` (default 10), `MAX_VISITS_PER_NODE` (default 5), `TOKEN_MINUTES`.
 
 ## Checks
 
 ```bash
-cd backend && .venv/bin/python -m pytest tests -q     # 9 tests against steward_test
+cd backend && .venv/bin/python -m pytest tests -q     # 9 tests against agent_manager_test
 cd web && npx ng lint && npx ng build
 ```
 

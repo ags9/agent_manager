@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 
 type Mode = 'light' | 'dark';
-const KEY = 'steward.theme';
+const KEY = 'agent_manager.theme';
 
 /** Dark is the default; .light on <html> switches every token. The choice is remembered in this browser. */
 @Injectable({ providedIn: 'root' })

@@ -13,7 +13,7 @@ import { Auth } from '../core/auth';
   template: `
     <div class="wrap">
       <form class="card box" (ngSubmit)="submit()" data-testid="login-form">
-        <div class="brand"><span class="mark"><lucide-icon name="shield-check" [size]="20" /></span><span class="word">Steward</span></div>
+        <div class="brand"><span class="mark"><lucide-icon name="shield-check" [size]="20" /></span><span class="word">Agent Manager</span></div>
         <p class="lead" style="margin: 6px 0 22px">{{ setup() ? 'Set up this instance. You become its first admin.' : 'Agents do the work. People decide. Everything is on the record.' }}</p>
         <div class="stack">
           @if (setup()) {

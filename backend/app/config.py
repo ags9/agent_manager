@@ -1,11 +1,11 @@
-"""Settings. Every value has a local-development default; a deployment overrides them with STEWARD_* environment variables."""
+"""Settings. Every value has a local-development default; a deployment overrides them with AGENT_MANAGER_* environment variables."""
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="STEWARD_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="AGENT_MANAGER_", env_file=".env", extra="ignore")
 
-    database_url: str = "postgresql+psycopg2://steward:steward@localhost:5432/steward_dev"
+    database_url: str = "postgresql+psycopg2://agent_manager:agent_manager@localhost:5432/agent_manager_dev"
     secret_key: str = "dev-only-change-me-in-every-deployment"
     token_minutes: int = 720
     # A fresh instance lets exactly one organization register; after that, people are added by an admin.

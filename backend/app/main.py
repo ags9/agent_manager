@@ -12,7 +12,7 @@ from app.db import SessionLocal
 from app.engine.executor import tick
 from app.errors import Refusal, refusal_handler
 
-log = logging.getLogger("steward")
+log = logging.getLogger("agent_manager")
 
 
 async def _worker() -> None:
@@ -34,7 +34,7 @@ async def lifespan(app: FastAPI):
         task.cancel()
 
 
-app = FastAPI(title="Steward", version=settings.version, lifespan=lifespan)
+app = FastAPI(title="Agent Manager", version=settings.version, lifespan=lifespan)
 app.add_exception_handler(Refusal, refusal_handler)
 
 
@@ -47,7 +47,7 @@ async def validation_handler(_, exc: RequestValidationError):
 
 @app.get("/api/health")
 def health():
-    return {"status": "ok", "name": "Steward", "version": settings.version}
+    return {"status": "ok", "name": "Agent Manager", "version": settings.version}
 
 
 for r in (auth.router, agents.router, workflows.router, runs.router):

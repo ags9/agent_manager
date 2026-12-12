@@ -15,7 +15,7 @@ import { Toasts } from '../core/toast';
   template: `
     <div class="frame">
       <aside class="side" data-testid="sidebar">
-        <a class="brand" routerLink="/"><span class="logo"><lucide-icon name="shield-check" [size]="15" /></span><span class="word">Steward</span></a>
+        <a class="brand" routerLink="/"><span class="logo"><lucide-icon name="shield-check" [size]="15" /></span><span class="word">Agent Manager</span></a>
         <div class="tile"><lucide-icon name="users" [size]="14" style="color: var(--accent-connections)" /><div class="grow"><div class="tile-name truncate">{{ auth.user()?.organization }}</div><div class="tile-sub">organization</div></div></div>
         <nav class="nav">
           <a class="link" routerLink="/" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }" data-testid="nav-home"><lucide-icon name="gauge" [size]="15" style="color: var(--accent)" /> Overview</a>
@@ -60,7 +60,7 @@ import { Toasts } from '../core/toast';
     .side { width: 240px; flex-shrink: 0; height: 100vh; display: flex; flex-direction: column; background: var(--sidebar-bg); border-right: 1px solid var(--border-default); }
     .brand { display: flex; align-items: center; gap: 10px; padding: 14px 16px 10px; color: var(--text-primary); } .brand:hover { text-decoration: none; }
     .logo { display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; background: var(--accent-syntropy); color: #000; }
-    .word { font-family: var(--font-display); font-weight: 700; font-size: 16px; letter-spacing: 0.08em; text-transform: uppercase; }
+    .word { font-family: var(--font-display); font-weight: 700; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
     .grow { flex: 1; min-width: 0; }
     .tile { margin: 4px 10px 8px; padding: 8px 10px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--border-default); background: var(--bg-card); }
     .tile-name { font-size: 13px; font-weight: 600; color: var(--text-primary); } .tile-sub { font-family: var(--font-mono); font-size: 10px; color: var(--text-dim); }

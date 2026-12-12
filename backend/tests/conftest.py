@@ -1,9 +1,9 @@
-"""Tests run against a real Postgres (steward_test), with the tables emptied before each test."""
+"""Tests run against a real Postgres (agent_manager_test), with the tables emptied before each test."""
 import os
 
-os.environ["STEWARD_DATABASE_URL"] = os.environ.get("STEWARD_TEST_DATABASE_URL", "postgresql+psycopg2://steward:steward@localhost:5432/steward_test")
-os.environ["STEWARD_WORKER_INTERVAL_SECONDS"] = "0"
-os.environ["STEWARD_AUTONOMY_STREAK"] = "3"
+os.environ["AGENT_MANAGER_DATABASE_URL"] = os.environ.get("AGENT_MANAGER_TEST_DATABASE_URL", "postgresql+psycopg2://agent_manager:agent_manager@localhost:5432/agent_manager_test")
+os.environ["AGENT_MANAGER_WORKER_INTERVAL_SECONDS"] = "0"
+os.environ["AGENT_MANAGER_AUTONOMY_STREAK"] = "3"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402

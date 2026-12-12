@@ -2,7 +2,7 @@
 @import "@fontsource-variable/geist-mono";
 @import "@fontsource-variable/tasa-orbiter";
 
-/* Steward — the look. The "Dusk" palette: purple-gray surfaces, warm white text, an amber accent,
+/* Agent Manager — the look. The "Dusk" palette: purple-gray surfaces, warm white text, an amber accent,
    square corners, mono micro-labels. Dark is the default; .light on <html> switches every token.
    Pages use the short names at the end of this block (--ink, --line, --surface, …), which are
    aliases onto the palette, so a page never names a hex color. */
