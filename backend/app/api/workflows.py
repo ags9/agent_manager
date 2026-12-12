@@ -13,7 +13,7 @@ from app.engine.record import person, record
 from app.engine.validate import validate
 from app.errors import Refusal
 from app.models import Run, User, Workflow
-from app.security import current_user, require
+from app.security import Member, current_member, require
 
 router = APIRouter(prefix="/api", tags=["workflows"])
 
@@ -28,49 +28,49 @@ def wf_out(w: Workflow, full: bool = True, runs: int | None = None) -> dict:
     return out
 
 
-def _get(db: Session, user: User, wid: uuid.UUID) -> Workflow:
+def _get(db: Session, user: Member, wid: uuid.UUID) -> Workflow:
     w = db.get(Workflow, wid)
-    if not w or w.org_id != user.org_id:
+    if not w or w.workspace_id != user.workspace_id:
         raise Refusal(404, "WORKFLOW-NOT-FOUND", "There is no such workflow here.")
     return w
 
 
 @router.get("/registry")
-def registry(user: User = Depends(current_user)):
+def registry(user: Member = Depends(current_member)):
     return {"categories": CATEGORIES, "kinds": KINDS, "templates": [{"key": k, **v} for k, v in templates.TEMPLATES.items()]}
 
 
 @router.get("/workflows")
-def workflows(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    counts = dict(db.execute(select(Run.workflow_id, func.count()).where(Run.org_id == user.org_id).group_by(Run.workflow_id)).all())
-    return {"workflows": [wf_out(w, full=False, runs=counts.get(w.id, 0)) for w in db.scalars(select(Workflow).where(Workflow.org_id == user.org_id).order_by(Workflow.updated_at.desc()))]}
+def workflows(user: Member = Depends(current_member), db: Session = Depends(get_db)):
+    counts = dict(db.execute(select(Run.workflow_id, func.count()).where(Run.workspace_id == user.workspace_id).group_by(Run.workflow_id)).all())
+    return {"workflows": [wf_out(w, full=False, runs=counts.get(w.id, 0)) for w in db.scalars(select(Workflow).where(Workflow.workspace_id == user.workspace_id).order_by(Workflow.updated_at.desc()))]}
 
 
 @router.post("/workflows")
-def create(body: WorkflowIn, user: User = Depends(require("lead")), db: Session = Depends(get_db)):
+def create(body: WorkflowIn, user: Member = Depends(require("lead")), db: Session = Depends(get_db)):
     definition = {"nodes": [], "edges": []}
     if body.template:
         if body.template not in templates.TEMPLATES:
             raise Refusal(404, "TEMPLATE-NOT-FOUND", "There is no such template.")
-        definition = templates.build(db, user.org_id, body.template)
-    w = Workflow(org_id=user.org_id, name=body.name.strip(), description=body.description or (templates.TEMPLATES[body.template]["description"] if body.template else ""),
+        definition = templates.build(db, user.workspace_id, body.template)
+    w = Workflow(workspace_id=user.workspace_id, name=body.name.strip(), description=body.description or (templates.TEMPLATES[body.template]["description"] if body.template else ""),
                  definition=definition, template_key=body.template, created_by=user.id)
-    w.issues = validate(db, user.org_id, definition)
+    w.issues = validate(db, user.workspace_id, definition)
     w.status = "draft" if w.issues else "ready"
     db.add(w)
     db.flush()
-    record(db, user.org_id, "workflow.created", f"Workflow created: {w.name}" + (f" from the template '{body.template}'" if body.template else ""), **person(user))
+    record(db, user.workspace_id, "workflow.created", f"Workflow created: {w.name}" + (f" from the template '{body.template}'" if body.template else ""), **person(user))
     db.commit()
     return wf_out(w)
 
 
 @router.get("/workflows/{wid}")
-def get(wid: uuid.UUID, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def get(wid: uuid.UUID, user: Member = Depends(current_member), db: Session = Depends(get_db)):
     return wf_out(_get(db, user, wid))
 
 
 @router.put("/workflows/{wid}")
-def update(wid: uuid.UUID, body: WorkflowPatch, user: User = Depends(require("lead")), db: Session = Depends(get_db)):
+def update(wid: uuid.UUID, body: WorkflowPatch, user: Member = Depends(require("lead")), db: Session = Depends(get_db)):
     w = _get(db, user, wid)
     if body.expected_version is not None and body.expected_version != w.version:
         raise Refusal(409, "WORKFLOW-CHANGED", f"Someone saved version {w.version} while you were editing version {body.expected_version}. Reload to see it.")
@@ -81,25 +81,25 @@ def update(wid: uuid.UUID, body: WorkflowPatch, user: User = Depends(require("le
     if body.definition is not None:
         w.definition = {"nodes": body.definition.get("nodes", []), "edges": body.definition.get("edges", [])}
         w.version += 1
-        w.issues = validate(db, user.org_id, w.definition)
+        w.issues = validate(db, user.workspace_id, w.definition)
         w.status = "draft" if w.issues else "ready"
-        record(db, user.org_id, "workflow.saved", f"Workflow saved: {w.name} (version {w.version}, {w.status})", data={"issues": len(w.issues)}, **person(user))
+        record(db, user.workspace_id, "workflow.saved", f"Workflow saved: {w.name} (version {w.version}, {w.status})", data={"issues": len(w.issues)}, **person(user))
     db.commit()
     return wf_out(w)
 
 
 @router.delete("/workflows/{wid}", status_code=204)
-def delete(wid: uuid.UUID, user: User = Depends(require("lead")), db: Session = Depends(get_db)):
+def delete(wid: uuid.UUID, user: Member = Depends(require("lead")), db: Session = Depends(get_db)):
     w = _get(db, user, wid)
     if db.scalar(select(func.count()).select_from(Run).where(Run.workflow_id == w.id, Run.status.in_(["running", "waiting"]))):
         raise Refusal(409, "WORKFLOW-IN-USE", "Runs of this workflow are still in progress. Cancel them first.")
-    record(db, user.org_id, "workflow.deleted", f"Workflow deleted: {w.name}", **person(user))
+    record(db, user.workspace_id, "workflow.deleted", f"Workflow deleted: {w.name}", **person(user))
     db.delete(w)
     db.commit()
 
 
 @router.post("/workflows/{wid}/runs")
-def run(wid: uuid.UUID, body: RunIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def run(wid: uuid.UUID, body: RunIn, user: Member = Depends(current_member), db: Session = Depends(get_db)):
     w = _get(db, user, wid)
     if w.status != "ready":
         raise Refusal(409, "WORKFLOW-NOT-READY", "This workflow is a draft. Its issues say what is still to pick.", issues=w.issues)

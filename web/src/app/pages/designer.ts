@@ -29,7 +29,7 @@ const WARN = ['changes', 'else'], BAD = ['rejected', 'failed'];
           <span class="grow"></span>
           @if (w.issues.length && !dirty()) { <button type="button" class="btn sm issuesbtn" (click)="pick(null)" data-testid="wf-issues"><lucide-icon name="triangle-alert" [size]="13" /> {{ w.issues.length }} to settle</button> }
           @if (can) { <button type="button" class="btn" [disabled]="!dirty() || saving()" (click)="save()" data-testid="wf-save"><lucide-icon name="save" [size]="14" /> Save</button> }
-          <button type="button" class="btn primary" [disabled]="dirty() || w.status !== 'ready'" [title]="dirty() ? 'Save first' : w.status !== 'ready' ? 'Settle the issues first' : ''" (click)="openStart()" data-testid="wf-run"><lucide-icon name="play" [size]="14" /> Start a run</button>
+          <button type="button" class="btn primary" [disabled]="dirty() || w.status !== 'ready' || !!auth.workspace()?.archived" [title]="auth.workspace()?.archived ? 'This workspace is archived' : dirty() ? 'Save first' : w.status !== 'ready' ? 'Settle the issues first' : ''" (click)="openStart()" data-testid="wf-run"><lucide-icon name="play" [size]="14" /> Start a run</button>
         </header>
         <div class="work">
           @if (can) {

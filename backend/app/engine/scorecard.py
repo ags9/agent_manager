@@ -5,8 +5,8 @@ import uuid
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.config import settings
-from app.models import Agent, Approval, AutonomyPolicy, Step
+from app.models import Agent, Approval, AutonomyPolicy, Step, Workspace
+from app.policy import policy
 
 
 def scorecard(db: Session, agent: Agent) -> dict:
@@ -36,7 +36,8 @@ def scorecard(db: Session, agent: Agent) -> dict:
         else:
             t["streak"] = 0
             t["approved_edited" if ap.status == "approved" else "sent_back" if ap.status == "changes" else "rejected"] += 1
-    need = settings.autonomy_streak
+    rules = policy(db.get(Workspace, agent.workspace_id))
+    need = rules["autonomy_streak"]
     for t in tasks.values():
         pol = policies.get(t["task"])
         t["first_pass_rate"] = round(t["approved_unchanged"] / t["decided"], 3) if t["decided"] else None
@@ -44,7 +45,7 @@ def scorecard(db: Session, agent: Agent) -> dict:
         t["eligible"] = t["streak"] >= need
         t["needs"] = max(0, need - t["streak"])
         t["policy"] = {"set_at": pol.set_at.isoformat(), "basis": pol.basis} if pol else None
-    return {"agent_id": str(agent.id), "streak_required": need, "tasks": sorted(tasks.values(), key=lambda x: x["task"]),
+    return {"agent_id": str(agent.id), "streak_required": need, "autonomy_allowed": rules["autonomy_allowed"], "tasks": sorted(tasks.values(), key=lambda x: x["task"]),
             "cost_usd": round(sum(t["cost_usd"] for t in tasks.values()), 4)}
 
 

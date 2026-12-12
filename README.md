@@ -19,11 +19,47 @@ from a ticket to a tested change, with a person deciding at the specification an
 
 ## What is real and what is simulated in this build
 
-Real: the engine (runs, loops, waits, recovery), gates, roles, four-eyes, budgets, the scorecard and autonomy,
+Real: workspaces and memberships, token sign-in, the engine (runs, loops, waits, recovery), gates, roles, four-eyes, budgets, the scorecard and autonomy,
 the record, model calls through a real connection, the callback door for outside agents.
 
 Simulated, and labeled so wherever it appears: the coding agent's pull request (`adapter: simulated`), CI, deploy
 and ticket comments (no connectors yet), and all text from the stub model.
+
+## Workspaces
+
+The workspace is the top of the app. A workspace has a title and a description, and owns its workflows, agents (with their
+track records and autonomy), runs, record, model connections, people, budget and rules. Nothing crosses between workspaces.
+
+- Anyone signed in may create a workspace and becomes its **owner**. Roles are per workspace:
+  member < approver < lead < admin < owner. Admins add people and grant autonomy; only an owner makes an owner, changes
+  the rules, or archives. A workspace always keeps at least one owner.
+- People are added by email. Someone who has never signed in is held by email and finds the workspace on first sign-in.
+- Rules per workspace: whether agents may earn autonomy, how many clean approvals it takes, four eyes on every gate,
+  and a monthly budget (at the cap, nothing more is sent to any agent there).
+- One inbox shows the decisions waiting in every workspace a person belongs to.
+- Archiving makes a workspace read-only; it can be restored. Nothing is deleted.
+
+## Sign-in
+
+The app does not own identity. Set the issuer and it accepts that issuer's tokens (Okta): signature against the
+issuer's published keys, issuer, audience and expiry are checked, and a person is created on first arrival.
+
+```
+AGENT_MANAGER_OIDC_ISSUER=https://<your-okta-domain>/oauth2/<server>     # as the token's "iss" claim reads
+AGENT_MANAGER_OIDC_AUDIENCE=<the audience of the access token>
+AGENT_MANAGER_OIDC_CLIENT_ID=<the client id of the single-page app registered in Okta>
+AGENT_MANAGER_ALLOW_LOCAL_SIGNIN=false
+```
+
+The browser uses the authorization-code flow with PKCE; register `<app address>/login/callback` as the redirect URI and
+the app's address as a trusted origin. The email is read from the `email` claim, else an email-shaped `sub`, else the
+issuer's userinfo endpoint (`AGENT_MANAGER_OIDC_EMAIL_CLAIM` / `_NAME_CLAIM` change the claim names).
+
+With no issuer set, sign-in is a local email and password, for development. Leave local sign-in off wherever an issuer
+is set: locally, anyone may claim an email that was added to a workspace but has not signed in yet.
+
+To try the company sign-in without Okta, `backend/tools/mock_issuer.py` is a stand-in provider for development only
+(it signs in anyone as whoever they type); its header says how to run it.
 
 ## Run it
 
@@ -44,16 +80,17 @@ npm install
 npx ng serve                          # http://localhost:4200, proxies /api to :8000
 ```
 
-The first person to open the app names the organization and becomes its admin. Create the template workflow from
-the home page and start a run; it works at once on the stub model.
+Create an account, create a workspace, then create the template workflow from the overview and start a run; it works
+at once on the stub model.
 
-Settings are environment variables prefixed `AGENT_MANAGER_`: `DATABASE_URL`, `SECRET_KEY` (set this outside development),
-`AUTONOMY_STREAK` (default 10), `MAX_VISITS_PER_NODE` (default 5), `TOKEN_MINUTES`.
+Settings are environment variables prefixed `AGENT_MANAGER_`: `DATABASE_URL`, `SECRET_KEY` (set this outside
+development), the `OIDC_*` values above, `ALLOW_LOCAL_SIGNIN`, `AUTONOMY_STREAK` (the default a workspace starts
+with, 10), `MAX_VISITS_PER_NODE` (default 5), `TOKEN_MINUTES`.
 
 ## Checks
 
 ```bash
-cd backend && .venv/bin/python -m pytest tests -q     # 9 tests against agent_manager_test
+cd backend && .venv/bin/python -m pytest tests -q     # 15 tests against agent_manager_test
 cd web && npx ng lint && npx ng build
 ```
 
@@ -61,8 +98,10 @@ cd web && npx ng lint && npx ng build
 
 - `backend/app/engine` — step kinds (the one registry the designer, validator and executor share), executor,
   validation, scorecard, templates, model providers.
-- `backend/app/api` — auth and people, agents and connections, workflows, runs, approvals, record.
+- `backend/app/api` — sign-in, workspaces and their people, agents and connections, workflows, runs, approvals, record.
+- `backend/app/security.py`, `oidc.py`, `policy.py` — who is asking and in which workspace; the issuer's tokens; a workspace's rules.
 - `web/src/app` — Angular 20, standalone components, signals, no UI kit. The look is the Dusk palette (dark by default, amber accent, square corners, mono labels). `pages/designer.ts` is the canvas;
   `pages/approval.ts` is the decision page.
 
-One instance serves one organization. A second use (for example, managed services) is a second instance.
+Model access: connections belong to a workspace. Where the company provides a model gateway, it is added as an
+OpenAI-compatible connection; nothing else in a workflow or an agent changes.

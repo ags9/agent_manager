@@ -14,7 +14,7 @@ import { Overview, Run, Workflow } from '../core/types';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="page" data-testid="page-home">
-      <div class="page-head"><div class="grow"><div class="eyebrow">{{ auth.user()?.organization }}</div><h1>Good to see you, {{ first() }}.</h1></div></div>
+      <div class="page-head"><div class="grow"><div class="eyebrow">{{ auth.workspace()?.name }}</div><h1>Good to see you, {{ first() }}.</h1></div></div>
       @if (ov(); as o) {
         <a class="card pad wait" routerLink="/inbox" [class.none]="!o.waiting_for_me" data-testid="home-waiting">
           <lucide-icon [name]="o.waiting_for_me ? 'hand' : 'circle-check'" [size]="22" />
@@ -26,7 +26,9 @@ import { Overview, Run, Workflow } from '../core/types';
           <div class="card pad tile"><span class="eyebrow">First-pass approval</span><span class="big">{{ pc(o.first_pass_rate) }}</span><span class="muted small">of {{ o.decisions }} decisions on agent work, approved with no edits</span></div>
           <div class="card pad tile"><span class="eyebrow">Passed on record</span><span class="big">{{ o.auto_passed }}</span><span class="muted small">gates passed under earned autonomy</span></div>
           <div class="card pad tile"><span class="eyebrow">Runs completed</span><span class="big">{{ o.runs['succeeded'] }}</span><span class="muted small">{{ o.runs['failed'] }} failed · {{ o.runs['cancelled'] }} cancelled</span></div>
-          <div class="card pad tile"><span class="eyebrow">Spend</span><span class="big">{{ money(o.spend_usd) }}</span><span class="muted small">across {{ o.agents }} agent{{ o.agents === 1 ? '' : 's' }}</span></div>
+          <div class="card pad tile" data-testid="home-spend"><span class="eyebrow">Spend this month</span><span class="big">{{ money(o.spend_month_usd) }}</span>
+            @if (o.monthly_budget_usd !== null) { <span class="meter"><span [style.width.%]="used(o)" [class.over]="used(o) >= 100"></span></span><span class="muted small">of a {{ money(o.monthly_budget_usd) }} budget · {{ money(o.spend_usd) }} in all</span> }
+            @else { <span class="muted small">no cap set · {{ money(o.spend_usd) }} in all, across {{ o.agents }} agent{{ o.agents === 1 ? '' : 's' }}</span> }</div>
         </div>
         @if (!o.workflows && auth.atLeast('lead')) {
           <div class="card pad start" data-testid="home-first">
@@ -46,6 +48,7 @@ import { Overview, Run, Workflow } from '../core/types';
   styles: [`
     .wait { display: flex; align-items: center; gap: 16px; color: var(--ink); border-left: 4px solid var(--amber); margin-bottom: 16px; } .wait:hover { text-decoration: none; background: var(--surface-2); } .wait lucide-icon:first-child { color: var(--amber); } .wait.none { border-left-color: var(--green); } .wait.none lucide-icon:first-child { color: var(--green); }
     .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; } .tile { display: flex; flex-direction: column; gap: 2px; } .big { font-family: var(--serif); font-size: 32px; font-weight: 600; line-height: 1.2; } .eyebrow { margin: 0; }
+    .meter { display: block; height: 4px; background: var(--bg-subtle); margin: 6px 0 4px; } .meter span { display: block; height: 100%; max-width: 100%; background: var(--accent); } .meter span.over { background: var(--status-error); }
     .start { margin-top: 16px; } .t { font-weight: 600; }
   `],
 })
@@ -56,5 +59,6 @@ export class Home {
   first() { return (this.auth.user()?.name || '').split(' ')[0]; }
   async load() { try { const [o, r] = await Promise.all([this.api.get<Overview>('/api/overview'), this.api.get<{ runs: Run[] }>('/api/runs', { limit: 8 })]); this.ov.set(o); this.runs.set(r.runs); } catch (e) { this.toasts.bad(Api.say(e, 'The overview could not be loaded.')); } }
   async useTemplate() { this.busy.set(true); try { const w = await this.api.post<Workflow>('/api/workflows', { name: 'Ticket to tested change', template: 'ticket_to_tested_change' }); void this.router.navigateByUrl(`/workflows/${w.id}`); } catch (e) { this.toasts.bad(Api.say(e, 'The workflow could not be created.')); } finally { this.busy.set(false); } }
+  used(o: Overview) { return o.monthly_budget_usd ? Math.min(100, (o.spend_month_usd / o.monthly_budget_usd) * 100) : o.monthly_budget_usd === 0 ? 100 : 0; }
   pc(n: number | null) { return pct(n); } money(n: number) { return usd(n); } ago(s: string) { return when(s); } chip(s: string) { return STATUS_CHIP[s] ?? ''; } w(s: string) { return word(s); }
 }

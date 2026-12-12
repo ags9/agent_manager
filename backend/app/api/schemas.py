@@ -2,7 +2,6 @@ from pydantic import BaseModel, Field
 
 
 class RegisterIn(BaseModel):
-    organization: str = Field(min_length=1, max_length=200)
     name: str = Field(min_length=1, max_length=200)
     email: str = Field(min_length=3, max_length=320)
     password: str = Field(min_length=8, max_length=200)
@@ -13,16 +12,25 @@ class LoginIn(BaseModel):
     password: str
 
 
-class UserIn(BaseModel):
+class WorkspaceIn(BaseModel):
     name: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=4000)
+
+
+class WorkspacePatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=4000)
+    policy: dict | None = None
+
+
+class MemberIn(BaseModel):
     email: str = Field(min_length=3, max_length=320)
-    password: str = Field(min_length=8, max_length=200)
+    name: str = Field(default="", max_length=200)
     role: str = "member"
 
 
-class UserPatch(BaseModel):
-    role: str | None = None
-    is_active: bool | None = None
+class MemberPatch(BaseModel):
+    role: str
 
 
 class ConnectionIn(BaseModel):

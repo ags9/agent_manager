@@ -1,6 +1,6 @@
 """The platform's tables.
 
-Organizations own everything. Agents are registered with a scope and a budget. A workflow is a graph of
+A workspace owns everything in it; people belong to workspaces through memberships. Agents are registered with a scope and a budget. A workflow is a graph of
 steps; a run is one execution of a workflow version, carried step by step; an approval is a person's
 decision with the evidence they saw; the record is the append-only trail of everything that happened.
 """
@@ -28,23 +28,42 @@ def fk(target: str, **kw) -> Mapped[uuid.UUID]:
     return mapped_column(UUID(as_uuid=True), ForeignKey(target, ondelete="CASCADE"), index=True, **kw)
 
 
-class Organization(Base):
-    __tablename__ = "organizations"
+class Workspace(Base):
+    """The top of the app: a team's or a project's own space. Everything below belongs to exactly one workspace."""
+    __tablename__ = "workspaces"
     id: Mapped[uuid.UUID] = pk()
     name: Mapped[str] = mapped_column(String(200))
+    description: Mapped[str] = mapped_column(Text, default="")
+    # {autonomy_allowed, autonomy_streak, four_eyes_always, monthly_budget_usd} — read through app.policy, which supplies the defaults
+    policy: Mapped[dict] = mapped_column(J, default=dict)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
 class User(Base):
+    """A person. Identity comes from the sign-in (an Okta token, or a local password in development); what a person
+    may do is never stored here — it is their role in each workspace."""
     __tablename__ = "users"
     id: Mapped[uuid.UUID] = pk()
-    org_id: Mapped[uuid.UUID] = fk("organizations.id")
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     name: Mapped[str] = mapped_column(String(200))
-    password_hash: Mapped[str] = mapped_column(String(300))
-    # admin: everything · lead: designs workflows, registers agents · approver: decides gates · member: starts runs, reads
-    role: Mapped[str] = mapped_column(String(20), default="member")
+    password_hash: Mapped[str | None] = mapped_column(String(300), nullable=True)   # null: signs in with a token, or was added and has not arrived yet
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Membership(Base):
+    """A person's role in one workspace. owner: everything, and the workspace itself · admin: people, autonomy ·
+    lead: designs workflows, registers agents · approver: decides gates · member: starts runs, reads."""
+    __tablename__ = "memberships"
+    __table_args__ = (UniqueConstraint("workspace_id", "user_id"),)
+    id: Mapped[uuid.UUID] = pk()
+    workspace_id: Mapped[uuid.UUID] = fk("workspaces.id")
+    user_id: Mapped[uuid.UUID] = fk("users.id")
+    role: Mapped[str] = mapped_column(String(20), default="member")
+    added_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
@@ -52,7 +71,7 @@ class ModelConnection(Base):
     """Where an agent's model lives. The key is stored and never returned."""
     __tablename__ = "model_connections"
     id: Mapped[uuid.UUID] = pk()
-    org_id: Mapped[uuid.UUID] = fk("organizations.id")
+    workspace_id: Mapped[uuid.UUID] = fk("workspaces.id")
     name: Mapped[str] = mapped_column(String(200))
     provider: Mapped[str] = mapped_column(String(40))      # stub | anthropic | openai_compatible
     model: Mapped[str] = mapped_column(String(200), default="")
@@ -65,9 +84,9 @@ class ModelConnection(Base):
 
 class Agent(Base):
     __tablename__ = "agents"
-    __table_args__ = (UniqueConstraint("org_id", "slug"),)
+    __table_args__ = (UniqueConstraint("workspace_id", "slug"),)
     id: Mapped[uuid.UUID] = pk()
-    org_id: Mapped[uuid.UUID] = fk("organizations.id")
+    workspace_id: Mapped[uuid.UUID] = fk("workspaces.id")
     name: Mapped[str] = mapped_column(String(200))
     slug: Mapped[str] = mapped_column(String(100))
     # prompt: instructions + a model connection, run by the platform · external: a job handed to an outside agent
@@ -87,7 +106,7 @@ class Agent(Base):
 class Workflow(Base):
     __tablename__ = "workflows"
     id: Mapped[uuid.UUID] = pk()
-    org_id: Mapped[uuid.UUID] = fk("organizations.id")
+    workspace_id: Mapped[uuid.UUID] = fk("workspaces.id")
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
     definition: Mapped[dict] = mapped_column(J, default=dict)   # {nodes: [...], edges: [...]}
@@ -103,7 +122,7 @@ class Workflow(Base):
 class Run(Base):
     __tablename__ = "runs"
     id: Mapped[uuid.UUID] = pk()
-    org_id: Mapped[uuid.UUID] = fk("organizations.id")
+    workspace_id: Mapped[uuid.UUID] = fk("workspaces.id")
     workflow_id: Mapped[uuid.UUID] = fk("workflows.id")
     workflow_name: Mapped[str] = mapped_column(String(200), default="")
     workflow_version: Mapped[int] = mapped_column(Integer, default=1)
@@ -148,7 +167,7 @@ class Approval(Base):
     """A person's decision, with what they were shown."""
     __tablename__ = "approvals"
     id: Mapped[uuid.UUID] = pk()
-    org_id: Mapped[uuid.UUID] = fk("organizations.id")
+    workspace_id: Mapped[uuid.UUID] = fk("workspaces.id")
     run_id: Mapped[uuid.UUID] = fk("runs.id")
     step_id: Mapped[uuid.UUID] = fk("steps.id")
     title: Mapped[str] = mapped_column(String(300))
@@ -172,7 +191,7 @@ class AutonomyPolicy(Base):
     __tablename__ = "autonomy_policies"
     __table_args__ = (UniqueConstraint("agent_id", "task"),)
     id: Mapped[uuid.UUID] = pk()
-    org_id: Mapped[uuid.UUID] = fk("organizations.id")
+    workspace_id: Mapped[uuid.UUID] = fk("workspaces.id")
     agent_id: Mapped[uuid.UUID] = fk("agents.id")
     task: Mapped[str] = mapped_column(String(100))
     level: Mapped[str] = mapped_column(String(20), default="propose")   # propose | auto
@@ -185,7 +204,7 @@ class Event(Base):
     """The record. Append-only: nothing here is updated or deleted by the application."""
     __tablename__ = "events"
     id: Mapped[uuid.UUID] = pk()
-    org_id: Mapped[uuid.UUID] = fk("organizations.id")
+    workspace_id: Mapped[uuid.UUID] = fk("workspaces.id")
     run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=True, index=True)
     step_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
@@ -199,7 +218,7 @@ class Event(Base):
 class Notification(Base):
     __tablename__ = "notifications"
     id: Mapped[uuid.UUID] = pk()
-    org_id: Mapped[uuid.UUID] = fk("organizations.id")
+    workspace_id: Mapped[uuid.UUID] = fk("workspaces.id")
     user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
     role: Mapped[str | None] = mapped_column(String(20), nullable=True)   # or everyone holding this role
     title: Mapped[str] = mapped_column(String(300))

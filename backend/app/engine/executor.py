@@ -21,7 +21,8 @@ from app.engine import providers
 from app.engine.kinds import KINDS, default_handle
 from app.engine.record import notify, record
 from app.engine.render import render
-from app.models import Agent, Approval, AutonomyPolicy, ModelConnection, Run, Step, User, now
+from app.models import Agent, Approval, AutonomyPolicy, ModelConnection, Run, Step, User, Workspace, now
+from app.policy import policy
 
 
 class StepFailed(Exception):
@@ -62,6 +63,11 @@ def _spent_today(db: Session, agent: Agent) -> float:
     return float(db.scalar(select(func.coalesce(func.sum(Step.cost_usd), 0.0)).where(Step.agent_id == agent.id, Step.started_at >= start)) or 0.0)
 
 
+def spent_this_month(db: Session, workspace_id: uuid.UUID) -> float:
+    start = datetime.now(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return float(db.scalar(select(func.coalesce(func.sum(Step.cost_usd), 0.0)).join(Run, Run.id == Step.run_id).where(Run.workspace_id == workspace_id, Step.started_at >= start)) or 0.0)
+
+
 def _spent_in_run(db: Session, agent: Agent, run: Run) -> float:
     return float(db.scalar(select(func.coalesce(func.sum(Step.cost_usd), 0.0)).where(Step.agent_id == agent.id, Step.run_id == run.id)) or 0.0)
 
@@ -71,12 +77,15 @@ def _agent(db: Session, run: Run, cfg: dict, kind: str) -> Agent:
         agent = db.get(Agent, uuid.UUID(str(cfg.get("agent_id"))))
     except (ValueError, TypeError):
         agent = None
-    if not agent or agent.org_id != run.org_id:
+    if not agent or agent.workspace_id != run.workspace_id:
         raise StepFailed("AGENT-NOT-FOUND", "The agent this step names does not exist.")
     if agent.kind != kind:
         raise StepFailed("AGENT-WRONG-KIND", f"{agent.name} is a {agent.kind} agent; this step needs a {kind} agent.")
     if agent.status != "active":
         raise StepFailed("AGENT-PAUSED", f"{agent.name} is paused. A lead or admin resumes it under Agents.")
+    cap = policy(db.get(Workspace, run.workspace_id))["monthly_budget_usd"]
+    if cap is not None and spent_this_month(db, run.workspace_id) >= cap:
+        raise StepFailed("BUDGET-WORKSPACE", f"This workspace has reached its budget for the month (${cap:.2f}). Nothing was sent. An owner can raise it under Workspace.")
     if _spent_today(db, agent) >= agent.budget_usd_per_day:
         raise StepFailed("BUDGET-DAY", f"{agent.name} has reached its budget for today (${agent.budget_usd_per_day:.2f}). Nothing was sent.")
     return agent
@@ -99,7 +108,7 @@ def _run_agent_task(db: Session, run: Run, step: Step, cfg: dict) -> tuple[dict,
     db.flush()
     if _spent_in_run(db, agent, run) > agent.budget_usd_per_run:
         raise StepFailed("BUDGET-RUN", f"{agent.name} went past its budget for one run (${agent.budget_usd_per_run:.2f}). Its output was discarded.")
-    record(db, run.org_id, "agent.completed", f"{agent.name} finished {step.task}", actor_kind="agent", actor=agent.name, run_id=run.id, step_id=step.id,
+    record(db, run.workspace_id, "agent.completed", f"{agent.name} finished {step.task}", actor_kind="agent", actor=agent.name, run_id=run.id, step_id=step.id,
            data={"task": step.task, "model": c.model, "tokens_in": c.tokens_in, "tokens_out": c.tokens_out, "cost_usd": step.cost_usd, "prompt": prompt, "output": c.text})
     return {"text": c.text, "model": c.model, "agent": agent.name, "task": step.task}, "out"
 
@@ -111,7 +120,7 @@ def _run_agent_external(db: Session, run: Run, step: Step, cfg: dict) -> tuple[d
     instruction, repo = render(cfg.get("instruction"), ctx), render(cfg.get("repository"), ctx)
     job = {"repository": repo, "instruction": instruction, "scopes": agent.scopes, "attempt": step.attempt}
     step.input = job
-    record(db, run.org_id, "agent.job_sent", f"Job handed to {agent.name}: {step.task} in {repo}", actor_kind="system", run_id=run.id, step_id=step.id, data=job)
+    record(db, run.workspace_id, "agent.job_sent", f"Job handed to {agent.name}: {step.task} in {repo}", actor_kind="system", run_id=run.id, step_id=step.id, data=job)
     adapter = (agent.instructions or "").strip().lower()
     if adapter.startswith("adapter: callback"):
         # A real outside agent: it does the work in its own time and reports to the callback door.
@@ -134,13 +143,14 @@ def _run_agent_external(db: Session, run: Run, step: Step, cfg: dict) -> tuple[d
            "pull_request": {"number": number, "title": title, "url": None}, "files": files, "diff": diff,
            "summary": f"Implemented '{title}' in {len(files)} files with tests." + (" Revised after review." if step.attempt > 1 else ""),
            "text": f"Pull request #{number}: {title} — {len(files)} files, +{sum(f['additions'] for f in files)} lines (simulated coding agent)."}
-    record(db, run.org_id, "agent.completed", f"{agent.name} opened pull request #{number} (simulated)", actor_kind="agent", actor=agent.name, run_id=run.id, step_id=step.id,
+    record(db, run.workspace_id, "agent.completed", f"{agent.name} opened pull request #{number} (simulated)", actor_kind="agent", actor=agent.name, run_id=run.id, step_id=step.id,
            data={"task": step.task, "branch": out["branch"], "files": files})
     return out, "out"
 
 
 def _run_approval(db: Session, run: Run, step: Step, cfg: dict) -> tuple[dict, str]:
     nodes = _nodes(run)
+    rules = policy(db.get(Workspace, run.workspace_id))
     subject_id = cfg.get("subject")
     subject_step = _latest_step(db, run, subject_id) if subject_id else None
     steps_out = (run.state or {}).get("steps", {})
@@ -154,10 +164,10 @@ def _run_approval(db: Session, run: Run, step: Step, cfg: dict) -> tuple[dict, s
         "scopes": agent.scopes if agent else [],
         "cost_usd": round(run.cost_usd + sum(s.cost_usd for s in db.scalars(select(Step).where(Step.run_id == run.id, Step.status == "running"))), 6),
         "if_wrong": cfg.get("if_wrong") or "",
-        "four_eyes": bool(cfg.get("four_eyes")),
+        "four_eyes": bool(cfg.get("four_eyes")) or rules["four_eyes_always"],
     }
     ctx = _context(run)
-    ap = Approval(org_id=run.org_id, run_id=run.id, step_id=step.id, title=render(cfg.get("title"), ctx) or "Approval",
+    ap = Approval(workspace_id=run.workspace_id, run_id=run.id, step_id=step.id, title=render(cfg.get("title"), ctx) or "Approval",
                   question=render(cfg.get("question"), ctx), evidence=evidence, required_role=cfg.get("role") or "approver",
                   subject_agent_id=agent.id if agent else None, subject_task=subject_step.task if subject_step else None)
     if cfg.get("due_hours"):
@@ -165,16 +175,16 @@ def _run_approval(db: Session, run: Run, step: Step, cfg: dict) -> tuple[dict, s
     db.add(ap)
     if cfg.get("gate") == "by_track_record" and agent and subject_step and subject_step.task:
         pol = db.scalar(select(AutonomyPolicy).where(AutonomyPolicy.agent_id == agent.id, AutonomyPolicy.task == subject_step.task))
-        if pol and pol.level == "auto":
+        if pol and pol.level == "auto" and rules["autonomy_allowed"]:
             granter = db.get(User, pol.set_by) if pol.set_by else None
             ap.status, ap.decided_at = "auto", now()
             ap.note = f"Passed without a person: {agent.name} holds autonomy on {subject_step.task}, granted by {granter.name if granter else 'an admin'} on {pol.set_at:%Y-%m-%d}."
-            record(db, run.org_id, "approval.auto", f"{ap.title}: passed under earned autonomy ({agent.name} on {subject_step.task})", run_id=run.id, step_id=step.id,
+            record(db, run.workspace_id, "approval.auto", f"{ap.title}: passed under earned autonomy ({agent.name} on {subject_step.task})", run_id=run.id, step_id=step.id,
                    data={"agent": agent.name, "task": subject_step.task, "policy_basis": pol.basis})
             return {"decision": "approved", "auto": True, "note": ap.note}, "approved"
     db.flush()
-    notify(db, run.org_id, f"Approval needed: {ap.title}", run.title, role=ap.required_role, link=f"/inbox/{ap.id}")
-    record(db, run.org_id, "approval.requested", f"Approval requested: {ap.title}", run_id=run.id, step_id=step.id, data={"role": ap.required_role, "approval_id": str(ap.id)})
+    notify(db, run.workspace_id, f"Approval needed: {ap.title}", run.title, role=ap.required_role, link=f"/inbox/{ap.id}")
+    record(db, run.workspace_id, "approval.requested", f"Approval requested: {ap.title}", run_id=run.id, step_id=step.id, data={"role": ap.required_role, "approval_id": str(ap.id)})
     raise Waiting(f"approval:{ap.id}")
 
 
@@ -193,7 +203,7 @@ def _run_system_action(db: Session, run: Run, step: Step, cfg: dict) -> tuple[di
         out = {"simulated": True, "action": action, "target": target, "result": "commented", "text": f"Comment added to {target or 'the ticket'} (simulated)."}
     else:
         raise StepFailed("ACTION-UNKNOWN", f"There is no action named '{action}'.")
-    record(db, run.org_id, "system.action", out["text"], run_id=run.id, step_id=step.id, data=step.input | {"result": out["result"], "simulated": True})
+    record(db, run.workspace_id, "system.action", out["text"], run_id=run.id, step_id=step.id, data=step.input | {"result": out["result"], "simulated": True})
     return out, "ok" if ok else "failed"
 
 
@@ -206,7 +216,7 @@ def _run_branch(db: Session, run: Run, step: Step, cfg: dict) -> tuple[dict, str
 
 def _run_wait(db: Session, run: Run, step: Step, cfg: dict) -> tuple[dict, str]:
     step.wait_event = str(cfg.get("event") or "continue")
-    record(db, run.org_id, "run.waiting", f"Waiting for the event '{step.wait_event}'", run_id=run.id, step_id=step.id)
+    record(db, run.workspace_id, "run.waiting", f"Waiting for the event '{step.wait_event}'", run_id=run.id, step_id=step.id)
     raise Waiting(step.wait_event)
 
 
@@ -214,10 +224,10 @@ def _run_notify(db: Session, run: Run, step: Step, cfg: dict) -> tuple[dict, str
     ctx = _context(run)
     title, message, to = render(cfg.get("title"), ctx), render(cfg.get("message"), ctx), cfg.get("to_role") or "starter"
     if to == "starter":
-        notify(db, run.org_id, title, message, user_id=run.started_by, link=f"/runs/{run.id}")
+        notify(db, run.workspace_id, title, message, user_id=run.started_by, link=f"/runs/{run.id}")
     else:
-        notify(db, run.org_id, title, message, role=to, link=f"/runs/{run.id}")
-    record(db, run.org_id, "notify.sent", f"Notified {to}: {title}", run_id=run.id, step_id=step.id, data={"to": to, "message": message})
+        notify(db, run.workspace_id, title, message, role=to, link=f"/runs/{run.id}")
+    record(db, run.workspace_id, "notify.sent", f"Notified {to}: {title}", run_id=run.id, step_id=step.id, data={"to": to, "message": message})
     return {"to": to, "title": title, "text": message or title}, "out"
 
 
@@ -258,16 +268,16 @@ def _fail_step(db: Session, run: Run, step: Step, code: str, message: str) -> No
     state.setdefault("steps", {})[step.node_id] = {"error": step.error, "text": message}
     run.state = state
     flag_modified(run, "state")
-    record(db, run.org_id, "step.failed", f"{step.label or step.node_id} failed — {message}", run_id=run.id, step_id=step.id, data={"code": code})
+    record(db, run.workspace_id, "step.failed", f"{step.label or step.node_id} failed — {message}", run_id=run.id, step_id=step.id, data={"code": code})
     if not _follow(run, step.node_id, "failed"):
         _end(db, run, "failed", f"{step.label or step.node_id}: {message}")
 
 
 def _end(db: Session, run: Run, status: str, error: str | None = None) -> None:
     run.status, run.error, run.finished_at, run.frontier = status, error, now(), []
-    record(db, run.org_id, f"run.{status}", f"Run {status}: {run.title}" + (f" — {error}" if error else ""), run_id=run.id, data={"cost_usd": run.cost_usd})
+    record(db, run.workspace_id, f"run.{status}", f"Run {status}: {run.title}" + (f" — {error}" if error else ""), run_id=run.id, data={"cost_usd": run.cost_usd})
     if run.started_by and status != "succeeded":
-        notify(db, run.org_id, f"Run {status}: {run.title}", error or "", user_id=run.started_by, link=f"/runs/{run.id}")
+        notify(db, run.workspace_id, f"Run {status}: {run.title}", error or "", user_id=run.started_by, link=f"/runs/{run.id}")
 
 
 def advance(db: Session, run: Run, budget: int = 200) -> Run:
@@ -334,12 +344,12 @@ def complete_step(db: Session, run: Run, step: Step, output: dict, handle: str) 
 
 def start_run(db: Session, workflow, inputs: dict, user: User | None, title: str | None = None) -> Run:
     entry = next((n for n in workflow.definition.get("nodes", []) if KINDS.get(n["kind"], {}).get("entry")), None)
-    run = Run(org_id=workflow.org_id, workflow_id=workflow.id, workflow_name=workflow.name, workflow_version=workflow.version,
+    run = Run(workspace_id=workflow.workspace_id, workflow_id=workflow.id, workflow_name=workflow.name, workflow_version=workflow.version,
               definition=workflow.definition, inputs=inputs, state={"steps": {}, "visits": {}}, frontier=[entry["id"]] if entry else [],
               started_by=user.id if user else None, title=title or str(inputs.get("ticket_title") or inputs.get("title") or workflow.name))
     db.add(run)
     db.flush()
-    record(db, run.org_id, "run.started", f"Run started: {run.title}", actor_kind="person" if user else "system", actor=(user.name if user else "platform"),
+    record(db, run.workspace_id, "run.started", f"Run started: {run.title}", actor_kind="person" if user else "system", actor=(user.name if user else "platform"),
            run_id=run.id, data={"workflow": workflow.name, "version": workflow.version, "inputs": inputs})
     return advance(db, run)
 
@@ -353,8 +363,8 @@ def escalate_overdue(db: Session) -> int:
         ev = dict(ap.evidence or {})
         ev["escalated"] = True
         ap.evidence = ev
-        notify(db, ap.org_id, f"Overdue approval: {ap.title}", "No decision within the time allowed.", role="admin", link=f"/inbox/{ap.id}")
-        record(db, ap.org_id, "approval.overdue", f"Approval overdue: {ap.title}", run_id=ap.run_id, step_id=ap.step_id)
+        notify(db, ap.workspace_id, f"Overdue approval: {ap.title}", "No decision within the time allowed.", role="admin", link=f"/inbox/{ap.id}")
+        record(db, ap.workspace_id, "approval.overdue", f"Approval overdue: {ap.title}", run_id=ap.run_id, step_id=ap.step_id)
         n += 1
     db.commit()
     return n

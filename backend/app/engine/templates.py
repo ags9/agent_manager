@@ -28,27 +28,27 @@ _AGENTS = [
 ]
 
 
-def ensure_agents(db: Session, org_id: uuid.UUID) -> dict[str, Agent]:
-    conn = db.scalar(select(ModelConnection).where(ModelConnection.org_id == org_id, ModelConnection.provider == "stub"))
+def ensure_agents(db: Session, workspace_id: uuid.UUID) -> dict[str, Agent]:
+    conn = db.scalar(select(ModelConnection).where(ModelConnection.workspace_id == workspace_id, ModelConnection.provider == "stub"))
     if not conn:
-        conn = ModelConnection(org_id=org_id, name="Stub model (no key)", provider="stub", model="stub", usd_per_1k_input=0.003, usd_per_1k_output=0.015)
+        conn = ModelConnection(workspace_id=workspace_id, name="Stub model (no key)", provider="stub", model="stub", usd_per_1k_input=0.003, usd_per_1k_output=0.015)
         db.add(conn)
         db.flush()
     out: dict[str, Agent] = {}
     for spec in _AGENTS:
-        a = db.scalar(select(Agent).where(Agent.org_id == org_id, Agent.slug == spec["slug"]))
+        a = db.scalar(select(Agent).where(Agent.workspace_id == workspace_id, Agent.slug == spec["slug"]))
         if not a:
-            a = Agent(org_id=org_id, connection_id=conn.id if spec["kind"] == "prompt" else None, **spec)
+            a = Agent(workspace_id=workspace_id, connection_id=conn.id if spec["kind"] == "prompt" else None, **spec)
             db.add(a)
             db.flush()
         out[spec["slug"]] = a
     return out
 
 
-def build(db: Session, org_id: uuid.UUID, key: str) -> dict:
+def build(db: Session, workspace_id: uuid.UUID, key: str) -> dict:
     if key != "ticket_to_tested_change":
         raise KeyError(key)
-    a = ensure_agents(db, org_id)
+    a = ensure_agents(db, workspace_id)
 
     def node(id_, kind, label, x, y, **config):
         return {"id": id_, "kind": kind, "label": label, "position": {"x": x, "y": y}, "config": config}

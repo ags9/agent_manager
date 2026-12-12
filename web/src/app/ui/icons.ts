@@ -1,14 +1,14 @@
 /** Icons are registered once; a template names one with <lucide-icon name="…">. The step-kind icons live here too, so a kind looks the same everywhere. */
 import {
-  ArrowLeft, Ban, Bell, Bot, Check, ChevronDown, ChevronRight, CircleCheck, CircleDot, CircleX, Clock, Copy, Eye, FileText, Flag, Gauge, GitBranch,
-  GitPullRequest, Hand, Hourglass, Inbox, KeyRound, LoaderCircle, LogOut, Maximize, Megaphone, Moon, Pencil, Play, Plus, RotateCcw, Save, Scale, ScrollText,
-  Search, Server, Settings, ShieldCheck, Sparkles, Sun, Trash2, TriangleAlert, User, Users, Workflow, X, ZoomIn, ZoomOut,
+  Archive, ArchiveRestore, ArrowLeft, Ban, Bell, Bot, Check, ChevronDown, ChevronRight, CircleCheck, CircleDot, CircleX, Clock, Copy, Eye, FileText, Flag, FolderOpen, Gauge, GitBranch,
+  GitPullRequest, Hand, Hourglass, Inbox, KeyRound, Layers, LoaderCircle, LogIn, LogOut, Maximize, Megaphone, Moon, Pencil, Play, Plus, RotateCcw, Save, Scale, ScrollText,
+  Search, Server, Settings, ShieldCheck, Sparkles, Sun, Trash2, TriangleAlert, User, UserPlus, Users, Workflow, X, ZoomIn, ZoomOut,
 } from 'lucide-angular';
 
 export const ICONS = {
-  ArrowLeft, Ban, Bell, Bot, Check, ChevronDown, ChevronRight, CircleCheck, CircleDot, CircleX, Clock, Copy, Eye, FileText, Flag, Gauge, GitBranch,
-  GitPullRequest, Hand, Hourglass, Inbox, KeyRound, LoaderCircle, LogOut, Maximize, Megaphone, Moon, Pencil, Play, Plus, RotateCcw, Save, Scale, ScrollText,
-  Search, Server, Settings, ShieldCheck, Sparkles, Sun, Trash2, TriangleAlert, User, Users, Workflow, X, ZoomIn, ZoomOut,
+  Archive, ArchiveRestore, ArrowLeft, Ban, Bell, Bot, Check, ChevronDown, ChevronRight, CircleCheck, CircleDot, CircleX, Clock, Copy, Eye, FileText, Flag, FolderOpen, Gauge, GitBranch,
+  GitPullRequest, Hand, Hourglass, Inbox, KeyRound, Layers, LoaderCircle, LogIn, LogOut, Maximize, Megaphone, Moon, Pencil, Play, Plus, RotateCcw, Save, Scale, ScrollText,
+  Search, Server, Settings, ShieldCheck, Sparkles, Sun, Trash2, TriangleAlert, User, UserPlus, Users, Workflow, X, ZoomIn, ZoomOut,
 };
 
 export const KIND_LOOK: Record<string, { icon: string; tone: string }> = {

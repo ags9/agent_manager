@@ -6,7 +6,7 @@ import { Api } from '../core/api';
 import { Auth } from '../core/auth';
 import { STATUS_CHIP, pct, usd, when } from '../core/format';
 import { Toasts } from '../core/toast';
-import { Agent, Connection, Person, TaskRecord } from '../core/types';
+import { Agent, Connection, Member, TaskRecord } from '../core/types';
 
 /** One agent: its track record per task, where it has earned the right to pass a gate without a person, and the terms it works under. */
 @Component({
@@ -41,7 +41,7 @@ import { Agent, Connection, Person, TaskRecord } from '../core/types';
                 </div>
                 @if (auth.atLeast('admin')) {
                   @if (t.level === 'auto') { <button type="button" class="btn sm" (click)="setLevel(t, 'propose')" data-testid="withdraw">Withdraw</button> }
-                  @else { <button type="button" class="btn sm primary" [disabled]="!t.eligible" (click)="setLevel(t, 'auto')" data-testid="grant">Grant autonomy</button> }
+                  @else { <button type="button" class="btn sm primary" [disabled]="!t.eligible || a.scorecard?.autonomy_allowed === false" (click)="setLevel(t, 'auto')" data-testid="grant">Grant autonomy</button> }
                 }
               </div>
             </div>
@@ -51,7 +51,7 @@ import { Agent, Connection, Person, TaskRecord } from '../core/types';
         <div class="section-title">Terms</div>
         <form class="card pad terms" (ngSubmit)="save()">
           <div class="field"><label class="label" for="g-name">Name</label><input id="g-name" class="input" name="name" [(ngModel)]="f.name" [disabled]="!can" /></div>
-          <div class="field"><label class="label" for="g-sup">Supervisor</label><select id="g-sup" class="input" name="sup" [(ngModel)]="f.supervisor_id" [disabled]="!can"><option [ngValue]="null">No one yet</option>@for (p of people(); track p.id) { <option [ngValue]="p.id">{{ p.name }} ({{ p.role }})</option> }</select></div>
+          <div class="field"><label class="label" for="g-sup">Supervisor</label><select id="g-sup" class="input" name="sup" [(ngModel)]="f.supervisor_id" [disabled]="!can"><option [ngValue]="null">No one yet</option>@for (p of people(); track p.user_id) { <option [ngValue]="p.user_id">{{ p.name }} ({{ p.role }})</option> }</select></div>
           <div class="field wide"><label class="label" for="g-desc">What it is for</label><input id="g-desc" class="input" name="desc" [(ngModel)]="f.description" [disabled]="!can" /></div>
           @if (a.kind === 'prompt') { <div class="field wide"><label class="label" for="g-conn">Model connection</label><select id="g-conn" class="input" name="conn" [(ngModel)]="f.connection_id" [disabled]="!can"><option [ngValue]="null">None</option>@for (c of conns(); track c.id) { <option [ngValue]="c.id">{{ c.name }} · {{ c.provider }}{{ c.model ? ' · ' + c.model : '' }}</option> }</select></div> }
           <div class="field wide"><label class="label" for="g-ins">{{ a.kind === 'external' ? 'Adapter' : 'Standing instructions' }}</label><textarea id="g-ins" class="input" [class.mono]="a.kind === 'external'" rows="5" name="ins" [(ngModel)]="f.instructions" [disabled]="!can"></textarea>
@@ -76,13 +76,13 @@ import { Agent, Connection, Person, TaskRecord } from '../core/types';
 export class AgentPage {
   readonly id = input.required<string>();
   readonly auth = inject(Auth); private readonly api = inject(Api); private readonly toasts = inject(Toasts);
-  readonly agent = signal<Agent | null>(null); readonly conns = signal<Connection[]>([]); readonly people = signal<Person[]>([]);
+  readonly agent = signal<Agent | null>(null); readonly conns = signal<Connection[]>([]); readonly people = signal<Member[]>([]);
   f = { name: '', description: '', instructions: '', scopes: '', connection_id: null as string | null, supervisor_id: null as string | null, budget_usd_per_run: 1, budget_usd_per_day: 20 };
   get can() { return this.auth.atLeast('lead'); }
   constructor() { effect(() => { void this.load(this.id()); }); }
   private take(a: Agent) { this.agent.set(a); this.f = { name: a.name, description: a.description, instructions: a.instructions, scopes: a.scopes.join('\n'), connection_id: a.connection_id, supervisor_id: a.supervisor_id, budget_usd_per_run: a.budget_usd_per_run, budget_usd_per_day: a.budget_usd_per_day }; }
   async load(id: string) {
-    try { const [a, c, p] = await Promise.all([this.api.get<Agent>(`/api/agents/${id}`), this.api.get<{ connections: Connection[] }>('/api/connections'), this.api.get<{ users: Person[] }>('/api/users')]); this.take(a); this.conns.set(c.connections); this.people.set(p.users); }
+    try { const [a, c, p] = await Promise.all([this.api.get<Agent>(`/api/agents/${id}`), this.api.get<{ connections: Connection[] }>('/api/connections'), this.api.get<{ members: Member[] }>(`/api/workspaces/${this.auth.wsId()}/members`)]); this.take(a); this.conns.set(c.connections); this.people.set(p.members); }
     catch (e) { this.toasts.bad(Api.say(e, 'That agent could not be loaded.')); }
   }
   private body(a: Agent, status?: string) { return { name: this.f.name, kind: a.kind, description: this.f.description, instructions: this.f.instructions, scopes: this.f.scopes.split('\n').map((s) => s.trim()).filter(Boolean), connection_id: this.f.connection_id, supervisor_id: this.f.supervisor_id, budget_usd_per_run: Number(this.f.budget_usd_per_run), budget_usd_per_day: Number(this.f.budget_usd_per_day), status }; }
@@ -94,6 +94,7 @@ export class AgentPage {
     catch (e) { this.toasts.bad(Api.say(e, 'That was refused.')); }
   }
   earnLine(t: TaskRecord, a: Agent) {
+    if (a.scorecard?.autonomy_allowed === false) return 'This workspace does not allow autonomy: a person decides every gate. An owner sets this under Workspace settings.';
     if (t.level === 'auto') return `Granted ${when(t.policy?.set_at)} on a record of ${t.policy?.basis?.['approved_unchanged'] ?? 0} unchanged approvals out of ${t.policy?.basis?.['decided'] ?? 0}. Any admin can withdraw it at once.`;
     if (t.eligible) return `Earned. An admin may now let ${a.name} pass “by track record” gates on this task without a person.`;
     return `${t.needs} more approval${t.needs === 1 ? '' : 's'} in a row with no edits before autonomy can be granted. An edit, a send-back or a rejection starts the count again.`;

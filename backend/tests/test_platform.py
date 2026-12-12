@@ -282,18 +282,16 @@ def test_the_worker_carries_interrupted_runs_and_tells_admins_about_overdue_gate
     assert r.status == "succeeded" and admin.get(f"/api/runs/{run['id']}").json()["steps"][-1]["label"] == "Tell the requester"
 
 
-def test_one_organization_per_instance_and_keys_never_echo(admin: Api):
-    assert admin.client.get("/api/setup").json()["needs_setup"] is False
-    r = admin.client.post("/api/auth/register", json={"organization": "Second", "name": "X", "email": "x@example.com", "password": "password-1"})
-    assert r.status_code == 409 and r.json()["code"] == "SETUP-DONE"
+def test_sign_in_is_required_and_keys_never_echo(admin: Api):
+    assert admin.client.get("/api/setup").json()["auth"] == {"local": True, "oidc": None}
     assert admin.client.get("/api/workflows").json()["code"] == "AUTH-REQUIRED"
+    assert Api(admin.client, admin.token).get("/api/workflows").json()["code"] == "WORKSPACE-REQUIRED"
     assert admin.client.post("/api/auth/login", json={"email": "ada@example.com", "password": "wrong"}).json()["code"] == "AUTH-FAILED"
+    assert admin.client.post("/api/auth/register", json={"name": "Ada", "email": "ada@example.com", "password": "password-2"}).json()["code"] == "USER-EXISTS"
     c = admin.post("/api/connections", {"name": "Claude", "provider": "anthropic", "model": "claude-sonnet", "api_key": "sk-secret", "usd_per_1k_input": 0.003, "usd_per_1k_output": 0.015}).json()
     assert c["key_set"] is True and "api_key" not in c and "sk-secret" not in admin.get("/api/connections").text
     kept = admin.put(f"/api/connections/{c['id']}", {"name": "Claude", "provider": "anthropic", "model": "claude-sonnet-new"}).json()
     assert kept["key_set"] is True and kept["model"] == "claude-sonnet-new"
     assert admin.post("/api/connections", {"name": "Local", "provider": "openai_compatible"}).json()["code"] == "BASE-URL-REQUIRED"
-    lead = admin.add("Lena", "lead")
-    assert lead.patch(f"/api/users/{admin.get('/api/auth/me').json()['id']}", {"role": "member"}).json()["code"] == "ROLE-REQUIRED"
-    assert admin.patch(f"/api/users/{admin.get('/api/auth/me').json()['id']}", {"role": "member"}).json()["code"] == "USER-SELF"
-    assert admin.get("/api/auth/me").json()["organization"] == "Acme Engineering"
+    me = admin.me()
+    assert me["name"] == "Ada Admin" and [(w["name"], w["role"]) for w in me["workspaces"]] == [("Acme Engineering", "owner")]

@@ -35,12 +35,12 @@ def db():
 
 
 class Api:
-    """A signed-in client. `as_(email)` returns the same API as another person."""
-    def __init__(self, client: TestClient, token: str | None = None):
-        self.client, self.token = client, token
+    """A signed-in client inside one workspace. `add(name, role)` signs another person up and adds them to it."""
+    def __init__(self, client: TestClient, token: str | None = None, ws: str | None = None):
+        self.client, self.token, self.ws = client, token, ws
 
     def _h(self):
-        return {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        return ({"Authorization": f"Bearer {self.token}"} if self.token else {}) | ({"X-Workspace": self.ws} if self.ws else {})
 
     def get(self, url, **kw):
         return self.client.get(url, headers=self._h(), **kw)
@@ -57,19 +57,32 @@ class Api:
     def delete(self, url, **kw):
         return self.client.delete(url, headers=self._h(), **kw)
 
+    def me(self) -> dict:
+        return self.get("/api/auth/me").json()
+
+    def in_(self, ws: str) -> "Api":
+        return Api(self.client, self.token, ws)
+
     def add(self, name: str, role: str) -> "Api":
-        email = f"{name.lower()}@example.com"
-        assert self.post("/api/users", {"name": name, "email": email, "password": "password-1", "role": role}).status_code == 200
-        tok = self.client.post("/api/auth/login", json={"email": email, "password": "password-1"}).json()["token"]
-        return Api(self.client, tok)
+        other = signup(self.client, name)
+        r = self.post(f"/api/workspaces/{self.ws}/members", {"email": f"{name.lower()}@example.com", "role": role})
+        assert r.status_code == 200, r.text
+        return other.in_(self.ws)
+
+
+def signup(client: TestClient, name: str) -> Api:
+    r = client.post("/api/auth/register", json={"name": name, "email": f"{name.lower().split()[0]}@example.com", "password": "password-1"})
+    assert r.status_code == 200, r.text
+    return Api(client, r.json()["token"])
 
 
 @pytest.fixture()
 def admin() -> Api:
-    client = TestClient(app)
-    r = client.post("/api/auth/register", json={"organization": "Acme Engineering", "name": "Ada Admin", "email": "ada@example.com", "password": "password-1"})
+    """Ada, who created the workspace "Acme Engineering" and so owns it."""
+    ada = signup(TestClient(app), "Ada Admin")
+    r = ada.post("/api/workspaces", {"name": "Acme Engineering", "description": "The service desk replacement."})
     assert r.status_code == 200, r.text
-    return Api(client, r.json()["token"])
+    return ada.in_(r.json()["id"])
 
 
 @pytest.fixture()

@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, HostListener, OnDestroy, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, HostListener, OnDestroy, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { LucideAngularModule } from 'lucide-angular';
 import { Auth } from '../core/auth';
@@ -16,15 +16,29 @@ import { Toasts } from '../core/toast';
     <div class="frame">
       <aside class="side" data-testid="sidebar">
         <a class="brand" routerLink="/"><span class="logo"><lucide-icon name="shield-check" [size]="15" /></span><span class="word">Agent Manager</span></a>
-        <div class="tile"><lucide-icon name="users" [size]="14" style="color: var(--accent-connections)" /><div class="grow"><div class="tile-name truncate">{{ auth.user()?.organization }}</div><div class="tile-sub">organization</div></div></div>
-        <nav class="nav">
-          <a class="link" routerLink="/" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }" data-testid="nav-home"><lucide-icon name="gauge" [size]="15" style="color: var(--accent)" /> Overview</a>
-          <a class="link" routerLink="/inbox" routerLinkActive="on" data-testid="nav-inbox"><lucide-icon name="inbox" [size]="15" style="color: var(--status-warning)" /> Inbox @if (pulse.waitingForMe()) { <span class="count" data-testid="inbox-badge">{{ pulse.waitingForMe() }}</span> }</a>
-          <a class="link" routerLink="/runs" routerLinkActive="on" data-testid="nav-runs"><lucide-icon name="play" [size]="15" style="color: var(--accent-pipelines)" /> Runs</a>
-          <a class="link" routerLink="/workflows" routerLinkActive="on" data-testid="nav-workflows"><lucide-icon name="workflow" [size]="15" style="color: var(--accent-workflows)" /> Workflows</a>
-          <a class="link" routerLink="/agents" routerLinkActive="on" data-testid="nav-agents"><lucide-icon name="bot" [size]="15" style="color: var(--accent-agents)" /> Agents</a>
-          <a class="link" routerLink="/record" routerLinkActive="on" data-testid="nav-record"><lucide-icon name="scroll-text" [size]="15" style="color: var(--accent-reports)" /> Record</a>
-        </nav>
+        <button type="button" class="tile" (click)="switcher.set(!switcher())" data-testid="ws-switcher">
+          <lucide-icon name="folder-open" [size]="14" style="color: var(--accent-connections)" />
+          <div class="grow"><div class="tile-name truncate">{{ auth.workspace()?.name || 'Choose a workspace' }}</div><div class="tile-sub">{{ auth.workspace() ? (auth.workspace()!.archived ? 'archived · ' : 'workspace · ') + auth.role() : mine().length + ' available' }}</div></div>
+          <lucide-icon name="chevron-down" [size]="12" style="color: var(--text-dim)" />
+        </button>
+        @if (switcher()) {
+          <div class="switch" data-testid="ws-switcher-list">
+            @for (w of mine(); track w.id) {
+              <button type="button" class="switch-row" (click)="pick(w.id)" [attr.data-testid]="'ws-pick-' + w.name"><lucide-icon [name]="w.archived ? 'archive' : 'folder-open'" [size]="12" /><span class="truncate grow">{{ w.name }}</span>@if (w.id === auth.wsId()) { <lucide-icon name="check" [size]="12" /> }</button>
+            }
+            <a class="switch-row" routerLink="/workspaces" (click)="switcher.set(false)" data-testid="ws-all"><lucide-icon name="layers" [size]="12" /><span class="grow">All workspaces</span></a>
+          </div>
+        }
+        @if (auth.workspace()) {
+          <nav class="nav">
+            <a class="link" routerLink="/" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }" data-testid="nav-home"><lucide-icon name="gauge" [size]="15" style="color: var(--accent)" /> Overview</a>
+            <a class="link" routerLink="/inbox" routerLinkActive="on" data-testid="nav-inbox"><lucide-icon name="inbox" [size]="15" style="color: var(--status-warning)" /> Inbox @if (pulse.waitingForMe()) { <span class="count" data-testid="inbox-badge">{{ pulse.waitingForMe() }}</span> }</a>
+            <a class="link" routerLink="/runs" routerLinkActive="on" data-testid="nav-runs"><lucide-icon name="play" [size]="15" style="color: var(--accent-pipelines)" /> Runs</a>
+            <a class="link" routerLink="/workflows" routerLinkActive="on" data-testid="nav-workflows"><lucide-icon name="workflow" [size]="15" style="color: var(--accent-workflows)" /> Workflows</a>
+            <a class="link" routerLink="/agents" routerLinkActive="on" data-testid="nav-agents"><lucide-icon name="bot" [size]="15" style="color: var(--accent-agents)" /> Agents</a>
+            <a class="link" routerLink="/record" routerLinkActive="on" data-testid="nav-record"><lucide-icon name="scroll-text" [size]="15" style="color: var(--accent-reports)" /> Record</a>
+          </nav>
+        }
         <div class="about">
           <div class="micro"><lucide-icon name="hand" [size]="10" /> How it works</div>
           <p class="hint">Agents prepare the work. A person decides at every gate, until an agent's record earns it the right to pass.</p>
@@ -35,14 +49,15 @@ import { Toasts } from '../core/toast';
             <div class="pop" data-testid="notices">
               <div class="pophead"><span class="micro" style="margin: 0">Notifications</span>@if (pulse.unread()) { <button type="button" class="btn quiet sm" (click)="pulse.readAll()">Mark all read</button> }</div>
               @if (!pulse.notices().length) { <p class="hint" style="padding: 14px">Nothing yet.</p> }
-              @for (n of pulse.notices(); track n.id) { <button type="button" class="notice" [class.new]="!n.read" (click)="open(n)"><div class="nt">{{ n.title }}</div>@if (n.body) { <div class="nb truncate">{{ n.body }}</div> }<div class="nw">{{ ago(n.created_at) }}</div></button> }
+              @for (n of pulse.notices(); track n.id) { <button type="button" class="notice" [class.new]="!n.read" (click)="open(n)"><div class="nt">{{ n.title }}</div>@if (n.body) { <div class="nb truncate">{{ n.body }}</div> }<div class="nw">{{ n.workspace }} · {{ ago(n.created_at) }}</div></button> }
             </div>
           }
-          <a class="link" routerLink="/settings" routerLinkActive="on" data-testid="nav-settings"><lucide-icon name="settings" [size]="15" /> Settings</a>
-          <div class="version"><span class="dot"></span> delivery · v0.1.0</div>
+          <a class="link" routerLink="/workspaces" routerLinkActive="on" data-testid="nav-workspaces"><lucide-icon name="layers" [size]="15" /> Workspaces</a>
+          @if (auth.workspace()) { <a class="link" routerLink="/workspace" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }" data-testid="nav-settings"><lucide-icon name="settings" [size]="15" /> Workspace settings</a> }
+          <div class="version"><span class="dot"></span> delivery · v0.2.0</div>
           <div class="user">
             <span class="avatar">{{ (auth.user()?.name || '?').charAt(0).toUpperCase() }}</span>
-            <div class="grow"><div class="uname truncate">{{ auth.user()?.name }}</div><div class="umail truncate">{{ auth.user()?.role }} · {{ auth.user()?.email }}</div></div>
+            <div class="grow"><div class="uname truncate">{{ auth.user()?.name }}</div><div class="umail truncate">{{ auth.user()?.email }}</div></div>
             <button type="button" class="iconbtn" (click)="signOut()" title="Sign out" data-testid="sign-out"><lucide-icon name="log-out" [size]="13" /></button>
           </div>
           <div class="theme">
@@ -51,7 +66,10 @@ import { Toasts } from '../core/toast';
           </div>
         </div>
       </aside>
-      <main class="main"><router-outlet /></main>
+      <main class="main">
+        @if (auth.workspace()?.archived) { <div class="archived" data-testid="archived-banner"><lucide-icon name="archive" [size]="13" /> {{ auth.workspace()!.name }} is archived: it can be read, not changed. An owner can restore it under Workspace settings.</div> }
+        <router-outlet />
+      </main>
       <div class="toasts" aria-live="polite">@for (t of toasts.items(); track t.id) { <button type="button" class="toast" [class]="'toast ' + t.kind" (click)="toasts.dismiss(t.id)" data-testid="toast">{{ t.text }}</button> }</div>
     </div>`,
   styles: [`
@@ -62,7 +80,10 @@ import { Toasts } from '../core/toast';
     .logo { display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; background: var(--accent-syntropy); color: #000; }
     .word { font-family: var(--font-display); font-weight: 700; font-size: 15px; letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
     .grow { flex: 1; min-width: 0; }
-    .tile { margin: 4px 10px 8px; padding: 8px 10px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--border-default); background: var(--bg-card); }
+    .tile { width: calc(100% - 20px); text-align: left; font-family: inherit; color: inherit; margin: 4px 10px 8px; padding: 8px 10px; display: flex; align-items: center; gap: 10px; border: 1px solid var(--border-default); background: var(--bg-card); cursor: pointer; } .tile:hover { border-color: var(--border-hover); }
+    .switch { margin: -4px 10px 8px; border: 1px solid var(--border-default); background: var(--bg-card); max-height: 40vh; overflow-y: auto; }
+    .switch-row { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px; font-size: 12px; color: var(--text-secondary); background: none; border: none; cursor: pointer; text-align: left; font-family: inherit; } .switch-row:hover { background: var(--sidebar-item-hover); color: var(--text-primary); text-decoration: none; }
+    .archived { display: flex; align-items: center; gap: 8px; padding: 8px 48px; font-size: 12px; color: var(--status-warning); background: var(--status-warning-dim); border-bottom: 1px solid color-mix(in srgb, var(--status-warning) 35%, transparent); }
     .tile-name { font-size: 13px; font-weight: 600; color: var(--text-primary); } .tile-sub { font-family: var(--font-mono); font-size: 10px; color: var(--text-dim); }
     .nav { padding: 0 10px; }
     .link { position: relative; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 8px; font-size: 13px; color: var(--text-secondary); text-decoration: none; width: 100%; background: none; border: none; font-family: inherit; cursor: pointer; text-align: left; }
@@ -89,12 +110,15 @@ import { Toasts } from '../core/toast';
 export class Shell implements OnDestroy {
   readonly auth = inject(Auth); readonly pulse = inject(Pulse); readonly theme = inject(Theme); readonly toasts = inject(Toasts);
   private readonly router = inject(Router); private readonly host = inject(ElementRef<HTMLElement>);
-  readonly noticesOpen = signal(false);
+  readonly noticesOpen = signal(false); readonly switcher = signal(false);
+  readonly mine = computed(() => [...(this.auth.user()?.workspaces ?? [])].sort((a, b) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name)));
   constructor() { this.pulse.start(); }
   ngOnDestroy() { this.pulse.stop(); }
   ago(s: string) { return when(s); }
+  pick(id: string) { this.switcher.set(false); if (id !== this.auth.wsId()) this.auth.choose(id); }
   toggleNotices() { this.noticesOpen.set(!this.noticesOpen()); if (this.noticesOpen()) void this.pulse.refresh(); }
-  open(n: Notice) { this.noticesOpen.set(false); void this.pulse.readAll(); if (n.link) void this.router.navigateByUrl(n.link); }
+  /** A notice may belong to another workspace: the app moves there first. */
+  open(n: Notice) { this.noticesOpen.set(false); void this.pulse.readAll(); if (n.workspace_id !== this.auth.wsId()) this.auth.choose(n.workspace_id, n.link || '/'); else if (n.link) void this.router.navigateByUrl(n.link); }
   @HostListener('document:mousedown', ['$event']) onDoc(e: MouseEvent) { if (this.noticesOpen() && !(this.host.nativeElement.querySelector('.bottom') as HTMLElement).contains(e.target as Node)) this.noticesOpen.set(false); }
   signOut() { this.auth.logout(); void this.router.navigateByUrl('/login'); }
 }

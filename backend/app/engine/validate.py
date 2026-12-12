@@ -8,7 +8,7 @@ from app.engine.kinds import KINDS
 from app.models import Agent
 
 
-def validate(db: Session, org_id: uuid.UUID, definition: dict) -> list[dict]:
+def validate(db: Session, workspace_id: uuid.UUID, definition: dict) -> list[dict]:
     issues: list[dict] = []
     nodes = definition.get("nodes") or []
     edges = definition.get("edges") or []
@@ -39,7 +39,7 @@ def validate(db: Session, org_id: uuid.UUID, definition: dict) -> list[dict]:
                     agent = db.get(Agent, uuid.UUID(str(v)))
                 except ValueError:
                     agent = None
-                if not agent or agent.org_id != org_id:
+                if not agent or agent.workspace_id != workspace_id:
                     add(n["id"], f"{n.get('label') or spec['label']}: the agent no longer exists.")
                 elif f.get("agent_kind") and agent.kind != f["agent_kind"]:
                     add(n["id"], f"{n.get('label') or spec['label']}: {agent.name} is a {agent.kind} agent; this step needs a {f['agent_kind']} agent.")

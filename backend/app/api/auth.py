@@ -1,109 +1,115 @@
-import uuid
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.schemas import LoginIn, RegisterIn, UserIn, UserPatch
+from app.api.schemas import LoginIn, RegisterIn
 from app.config import settings
 from app.db import get_db
-from app.engine.record import person, record
 from app.errors import Refusal
-from app.models import Notification, Organization, User
-from app.security import ROLES, current_user, hash_password, make_token, require, verify_password
+from app.models import Approval, Membership, Notification, Run, User, Workspace
+from app.security import ROLES, Member, current_user, hash_password, make_token, verify_password
 
 router = APIRouter(prefix="/api", tags=["auth"])
 
 
-def user_out(u: User, org: Organization | None = None) -> dict:
-    return {"id": str(u.id), "email": u.email, "name": u.name, "role": u.role, "is_active": u.is_active, "org_id": str(u.org_id),
-            **({"organization": org.name} if org else {})}
+def user_out(u: User) -> dict:
+    return {"id": str(u.id), "email": u.email, "name": u.name}
+
+
+def my_memberships(db: Session, user: User) -> list[tuple[Membership, Workspace]]:
+    return list(db.execute(select(Membership, Workspace).join(Workspace, Workspace.id == Membership.workspace_id).where(Membership.user_id == user.id).order_by(Workspace.name)).all())
+
+
+def me_out(db: Session, u: User) -> dict:
+    return user_out(u) | {"workspaces": [{"id": str(w.id), "name": w.name, "description": w.description, "role": m.role, "archived": bool(w.archived_at)} for m, w in my_memberships(db, u)]}
 
 
 @router.get("/setup")
-def setup(db: Session = Depends(get_db)):
-    """Whether this instance still needs its first organization."""
-    return {"needs_setup": db.scalar(select(func.count()).select_from(Organization)) == 0, "version": settings.version}
+def setup():
+    """How people sign in here. The page asks before it shows a form."""
+    oidc = {"issuer": settings.oidc_issuer, "client_id": settings.oidc_client_id, "scopes": settings.oidc_scopes} if settings.oidc_issuer and settings.oidc_client_id else None
+    return {"version": settings.version, "auth": {"local": settings.allow_local_signin, "oidc": oidc}}
+
+
+def _local() -> None:
+    if not settings.allow_local_signin:
+        raise Refusal(403, "LOCAL-SIGNIN-OFF", "This instance signs people in through the company sign-in only.")
 
 
 @router.post("/auth/register")
 def register(body: RegisterIn, db: Session = Depends(get_db)):
-    if db.scalar(select(func.count()).select_from(Organization)) > 0 or not settings.allow_registration:
-        raise Refusal(409, "SETUP-DONE", "This instance already has its organization. Ask an admin to add you.")
-    org = Organization(name=body.organization.strip())
-    db.add(org)
-    db.flush()
-    user = User(org_id=org.id, email=body.email.strip().lower(), name=body.name.strip(), password_hash=hash_password(body.password), role="admin")
-    db.add(user)
-    db.flush()
-    record(db, org.id, "org.created", f"{org.name} was set up by {user.name}", **person(user))
+    """Development sign-up. Someone who was added to a workspace by email before they had an account claims that entry here."""
+    _local()
+    email = body.email.strip().lower()
+    user = db.scalar(select(User).where(User.email == email))
+    if user and user.password_hash:
+        raise Refusal(409, "USER-EXISTS", "Someone already has that email. Sign in instead.")
+    if not user:
+        user = User(email=email, name=body.name.strip())
+        db.add(user)
+    user.name, user.password_hash = body.name.strip(), hash_password(body.password)
     db.commit()
-    return {"token": make_token(user), "user": user_out(user, org)}
+    return {"token": make_token(user), "user": me_out(db, user)}
 
 
 @router.post("/auth/login")
 def login(body: LoginIn, db: Session = Depends(get_db)):
+    _local()
     user = db.scalar(select(User).where(User.email == body.email.strip().lower()))
     if not user or not user.is_active or not verify_password(body.password, user.password_hash):
         raise Refusal(401, "AUTH-FAILED", "That email and password do not match an active account.")
-    return {"token": make_token(user), "user": user_out(user, db.get(Organization, user.org_id))}
+    return {"token": make_token(user), "user": me_out(db, user)}
 
 
 @router.get("/auth/me")
 def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    return user_out(user, db.get(Organization, user.org_id))
+    return me_out(db, user)
 
 
-@router.get("/users")
-def users(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    return {"users": [user_out(u) for u in db.scalars(select(User).where(User.org_id == user.org_id).order_by(User.name))]}
+@router.get("/inbox")
+def inbox(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Every decision waiting in every workspace this person belongs to — one inbox, however many teams."""
+    from app.api.runs import _may_decide, approval_out
+    out = []
+    for m, ws in my_memberships(db, user):
+        if ws.archived_at:
+            continue
+        who = Member(user, ws, m.role)
+        for a in db.scalars(select(Approval).where(Approval.workspace_id == ws.id, Approval.status == "pending").order_by(Approval.created_at.desc()).limit(200)):
+            d = approval_out(db, a, full=False)
+            d["can_decide"] = _may_decide(a, db.get(Run, a.run_id), who)[0]
+            d["workspace_id"], d["workspace"] = str(ws.id), ws.name
+            out.append(d)
+    out.sort(key=lambda d: (not d["can_decide"], d["created_at"]), reverse=False)
+    return {"approvals": out, "waiting_for_me": sum(1 for d in out if d["can_decide"])}
 
 
-@router.post("/users")
-def add_user(body: UserIn, user: User = Depends(require("admin")), db: Session = Depends(get_db)):
-    if body.role not in ROLES:
-        raise Refusal(422, "ROLE-UNKNOWN", f"Roles are {', '.join(ROLES)}.")
-    if db.scalar(select(User).where(User.email == body.email.strip().lower())):
-        raise Refusal(409, "USER-EXISTS", "Someone already has that email.")
-    u = User(org_id=user.org_id, email=body.email.strip().lower(), name=body.name.strip(), password_hash=hash_password(body.password), role=body.role)
-    db.add(u)
-    record(db, user.org_id, "user.added", f"{u.name} was added as {u.role}", **person(user))
-    db.commit()
-    return user_out(u)
-
-
-@router.patch("/users/{uid}")
-def patch_user(uid: uuid.UUID, body: UserPatch, user: User = Depends(require("admin")), db: Session = Depends(get_db)):
-    u = db.get(User, uid)
-    if not u or u.org_id != user.org_id:
-        raise Refusal(404, "USER-NOT-FOUND", "There is no such person here.")
-    if u.id == user.id:
-        raise Refusal(409, "USER-SELF", "You cannot change your own role or deactivate yourself.")
-    if body.role is not None:
-        if body.role not in ROLES:
-            raise Refusal(422, "ROLE-UNKNOWN", f"Roles are {', '.join(ROLES)}.")
-        u.role = body.role
-    if body.is_active is not None:
-        u.is_active = body.is_active
-    record(db, user.org_id, "user.changed", f"{u.name}: role {u.role}, {'active' if u.is_active else 'deactivated'}", **person(user))
-    db.commit()
-    return user_out(u)
+def _my_notifications(db: Session, user: User) -> list[tuple[Notification, Workspace]]:
+    rows = []
+    for m, ws in my_memberships(db, user):
+        for n in db.scalars(select(Notification).where(Notification.workspace_id == ws.id).order_by(Notification.created_at.desc()).limit(100)):
+            if n.user_id == user.id or (n.user_id is None and (n.role is None or ROLES.index(m.role) >= ROLES.index(n.role))):
+                rows.append((n, ws))
+    rows.sort(key=lambda r: r[0].created_at, reverse=True)
+    return rows
 
 
 @router.get("/notifications")
 def notifications(user: User = Depends(current_user), db: Session = Depends(get_db)):
-    rows = db.scalars(select(Notification).where(Notification.org_id == user.org_id).order_by(Notification.created_at.desc()).limit(100)).all()
-    mine = [n for n in rows if n.user_id == user.id or (n.user_id is None and (n.role is None or ROLES.index(user.role) >= ROLES.index(n.role)))]
-    uid = str(user.id)
-    return {"unread": sum(1 for n in mine if uid not in (n.read_by or [])),
-            "notifications": [{"id": str(n.id), "title": n.title, "body": n.body, "link": n.link, "created_at": n.created_at.isoformat(), "read": uid in (n.read_by or [])} for n in mine[:50]]}
+    mine, uid = _my_notifications(db, user), str(user.id)
+    return {"unread": sum(1 for n, _ in mine if uid not in (n.read_by or [])),
+            "notifications": [{"id": str(n.id), "title": n.title, "body": n.body, "link": n.link, "created_at": n.created_at.isoformat(), "read": uid in (n.read_by or []),
+                               "workspace_id": str(ws.id), "workspace": ws.name} for n, ws in mine[:50]]}
 
 
 @router.post("/notifications/read-all")
 def read_all(user: User = Depends(current_user), db: Session = Depends(get_db)):
     uid = str(user.id)
-    for n in db.scalars(select(Notification).where(Notification.org_id == user.org_id)):
+    for n, _ in _my_notifications(db, user):
         if uid not in (n.read_by or []):
             n.read_by = list(n.read_by or []) + [uid]
     db.commit()
     return {"ok": True}
+
+
