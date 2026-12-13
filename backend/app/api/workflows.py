@@ -7,19 +7,22 @@ from sqlalchemy.orm import Session
 from app.api.schemas import RunIn, WorkflowIn, WorkflowPatch
 from app.db import get_db
 from app.engine import templates
-from app.engine.executor import start_run
+from app.engine.executor import entry_of, hook_token, start_run
 from app.engine.kinds import CATEGORIES, KINDS
 from app.engine.record import person, record
 from app.engine.validate import validate
 from app.errors import Refusal
 from app.models import Run, User, Workflow
-from app.security import Member, current_member, require
+from app.security import Member, at_least, current_member, require
 
 router = APIRouter(prefix="/api", tags=["workflows"])
 
 
-def wf_out(w: Workflow, full: bool = True, runs: int | None = None) -> dict:
-    out = {"id": str(w.id), "name": w.name, "description": w.description, "status": w.status, "version": w.version, "issues": w.issues or [],
+def wf_out(w: Workflow, full: bool = True, runs: int | None = None, user: Member | None = None) -> dict:
+    entry = entry_of(w.definition or {})
+    out = {"trigger": entry["kind"].split(".")[1] if entry else None, "every_minutes": ((entry or {}).get("config") or {}).get("every_minutes") if entry and entry["kind"] == "trigger.schedule" else None,
+           # the address another system posts to; shown to those who may change the workflow
+           "hook": f"/api/hooks/workflows/{w.id}?token={hook_token(w.id)}" if entry and entry["kind"] == "trigger.webhook" and user and at_least(user, "lead") else None} | {"id": str(w.id), "name": w.name, "description": w.description, "status": w.status, "version": w.version, "issues": w.issues or [],
            "steps": len((w.definition or {}).get("nodes", [])), "template_key": w.template_key, "updated_at": w.updated_at.isoformat()}
     if runs is not None:
         out["runs"] = runs
@@ -61,12 +64,12 @@ def create(body: WorkflowIn, user: Member = Depends(require("lead")), db: Sessio
     db.flush()
     record(db, user.workspace_id, "workflow.created", f"Workflow created: {w.name}" + (f" from the template '{body.template}'" if body.template else ""), **person(user))
     db.commit()
-    return wf_out(w)
+    return wf_out(w, user=user)
 
 
 @router.get("/workflows/{wid}")
 def get(wid: uuid.UUID, user: Member = Depends(current_member), db: Session = Depends(get_db)):
-    return wf_out(_get(db, user, wid))
+    return wf_out(_get(db, user, wid), user=user)
 
 
 @router.put("/workflows/{wid}")
@@ -85,7 +88,7 @@ def update(wid: uuid.UUID, body: WorkflowPatch, user: Member = Depends(require("
         w.status = "draft" if w.issues else "ready"
         record(db, user.workspace_id, "workflow.saved", f"Workflow saved: {w.name} (version {w.version}, {w.status})", data={"issues": len(w.issues)}, **person(user))
     db.commit()
-    return wf_out(w)
+    return wf_out(w, user=user)
 
 
 @router.delete("/workflows/{wid}", status_code=204)

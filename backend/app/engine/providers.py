@@ -39,6 +39,9 @@ def _title(context: dict) -> str:
     return "the requested change"
 
 
+_RUNBOOKS = {"disk": "free-disk-space", "queue": "drain-and-restart-queue-worker", "memory": "restart-service-gracefully", "certificate": "renew-certificate", "timeout": "restart-service-gracefully", "connection pool": "recycle-connection-pool"}
+
+
 def _stub(task: str, instructions: str, prompt: str, context: dict) -> str:
     title = _title(context)
     body = str(context.get("inputs", {}).get("ticket_body", "")).strip()
@@ -73,6 +76,33 @@ def _stub(task: str, instructions: str, prompt: str, context: dict) -> str:
             "- No change touches authentication, permissions or the data model.", "",
             "_(written by the stub model)_",
         ])
+    inputs = context.get("inputs", {})
+    if "triage" in task:
+        severity, summary = str(inputs.get("severity", "")).lower(), str(inputs.get("summary", ""))
+        known = next((k for k, rb in _RUNBOOKS.items() if k in summary.lower()), None)
+        if note:
+            verdict, why = "needs an engineer", f"Revised after the reviewer's note: {note}"
+        elif severity in ("info", "low") or "test" in summary.lower():
+            verdict, why = "noise", "Low severity, and nothing in the alert shows users are affected."
+        elif known:
+            verdict, why = "known issue", f"This matches a known pattern ('{known}'). Runbook: {_RUNBOOKS[known]}."
+        else:
+            verdict, why = "needs an engineer", "This does not match a known pattern and no runbook covers it."
+        return "\n".join([f"VERDICT: {verdict}", "", f"Service: {inputs.get('service') or 'not given'}", f"Severity: {inputs.get('severity') or 'not given'}", f"Alert: {summary or 'no summary'}", "", why, "",
+                          "_(triaged by the stub model — connect a real model for real triage)_"])
+    if "remediation" in task or "diagnose" in task:
+        summary = str(inputs.get("summary") or "")
+        known = next((k for k in _RUNBOOKS if k in summary.lower()), None)
+        failing = next((str(o.get("text")) for o in (context.get("steps") or {}).values() if isinstance(o, dict) and o.get("action") == "http.check"), "")
+        return "\n".join([f"## Proposed action: {summary or failing or title}", "", f"Probable cause: {'see the known pattern ' + repr(known) if known else 'not established from the alert alone'}.", "",
+                          f"Runbook: {_RUNBOOKS.get(known, 'none on file — an engineer should look')}", "", "Steps:", "1. Confirm the symptom on the affected service.", "2. Run the runbook above.", "3. Check the service's health again.", "",
+                          "Risk: the runbook restarts or resizes nothing outside the named service.", "", "_(written by the stub model)_"])
+    if "summary" in task or "handover" in task:
+        digest = next((str(o.get("text")) for o in (context.get("steps") or {}).values() if isinstance(o, dict) and "by_status" in o), "")
+        if digest:
+            return "\n".join(["# Shift handover", "", digest, "", "## For the next shift", "- Clear the decisions that are waiting first.", "- Look at any failed run above before it repeats.", "", "_(written by the stub model)_"])
+        return "\n".join([f"## Incident summary: {inputs.get('summary') or title}", "", f"Service: {inputs.get('service') or 'not given'} · Severity: {inputs.get('severity') or 'not given'}", "",
+                          "What happened: the alert was triaged, a known runbook was approved and run, and the service checked healthy afterwards.", "", "Follow-up: none required.", "", "_(written by the stub model)_"])
     words = re.sub(r"\s+", " ", prompt).strip()
     return f"{words[:400]}\n\n_(echoed by the stub model for task '{task}')_"
 

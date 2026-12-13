@@ -10,6 +10,18 @@ KINDS: dict[str, dict] = {
         "description": "A person starts the run and supplies its inputs.",
         "fields": [{"key": "inputs", "label": "Inputs asked at start", "type": "inputs", "help": "Each input is available to later steps as {{inputs.name}}."}],
     },
+    "trigger.webhook": {
+        "label": "Start on an alert", "category": "trigger", "entry": True, "handles": ["out"],
+        "description": "Another system starts the run by posting JSON to this workflow's address — a monitoring alert, for instance. A person can still start it by hand to try it.",
+        "fields": [{"key": "inputs", "label": "Fields read from what is posted", "type": "inputs", "help": "Each is available as {{inputs.name}}; everything posted is also available as {{inputs.payload}}."},
+                   {"key": "dedupe", "label": "Count as the same alert while in progress", "type": "text",
+                    "help": "e.g. {{inputs.service}}: {{inputs.summary}}. A repeat that arrives while a run with the same value is in progress is counted on that run instead of starting another."}],
+    },
+    "trigger.schedule": {
+        "label": "Start on a schedule", "category": "trigger", "entry": True, "handles": ["out"],
+        "description": "The platform starts the run itself, again and again. A run is skipped while the previous one is still in progress.",
+        "fields": [{"key": "every_minutes", "label": "Every (minutes)", "type": "number", "required": True, "default": 15}],
+    },
     "agent.task": {
         "label": "Agent task", "category": "agent", "handles": ["out", "failed"],
         "description": "An agent the platform runs: its instructions, this prompt, its model. The output is text.",
@@ -49,11 +61,24 @@ KINDS: dict[str, dict] = {
         "label": "System action", "category": "system", "handles": ["ok", "failed"],
         "description": "Something done in a connected system. Until a connector is installed for the action, it is simulated and says so.",
         "fields": [
-            {"key": "action", "label": "Action", "type": "select", "options": ["ci.run", "deploy", "ticket.comment"], "required": True},
-            {"key": "target", "label": "Target", "type": "text", "help": "A pipeline, an environment, or a ticket."},
+            {"key": "action", "label": "Action", "type": "select", "options": ["ci.run", "deploy", "ticket.comment", "runbook.run", "health.check"], "required": True},
+            {"key": "target", "label": "Target", "type": "text", "help": "A pipeline, an environment, a ticket, a runbook or a service."},
             {"key": "detail", "label": "Detail", "type": "textarea"},
             {"key": "simulate_result", "label": "Simulated result", "type": "select", "options": ["pass", "fail"], "default": "pass", "help": "Only used while the action is simulated."},
         ],
+    },
+    "http.check": {
+        "label": "Check an address", "category": "system", "handles": ["ok", "failed"],
+        "description": "Calls a web address and judges the answer: its status, optionally a text it must contain, and how long it took. It also says whether the result changed since the previous run, so a workflow can speak only when something changes.",
+        "fields": [{"key": "url", "label": "Address", "type": "text", "required": True, "help": "A health endpoint or any page, e.g. https://service.example.com/health"},
+                   {"key": "expect_status", "label": "Expected status", "type": "number", "default": 200},
+                   {"key": "contains", "label": "The answer must contain", "type": "text"},
+                   {"key": "timeout_seconds", "label": "Give up after (seconds)", "type": "number", "default": 10}],
+    },
+    "workspace.digest": {
+        "label": "Activity digest", "category": "system", "handles": ["out"],
+        "description": "Collects what happened in this workspace over a period — runs, failures, decisions made and waiting, spend — as text for a later step, such as a handover report.",
+        "fields": [{"key": "hours", "label": "Looking back (hours)", "type": "number", "default": 12}],
     },
     "github.checks": {
         "label": "Wait for checks", "category": "system", "handles": ["ok", "failed"],

@@ -54,7 +54,7 @@ import { Toasts } from '../core/toast';
           }
           <a class="link" routerLink="/workspaces" routerLinkActive="on" data-testid="nav-workspaces"><lucide-icon name="layers" [size]="15" /> Workspaces</a>
           @if (auth.workspace()) { <a class="link" routerLink="/workspace" routerLinkActive="on" [routerLinkActiveOptions]="{ exact: true }" data-testid="nav-settings"><lucide-icon name="settings" [size]="15" /> Workspace settings</a> }
-          <div class="version"><span class="dot"></span> delivery · v0.3.0</div>
+          <div class="version"><span class="dot"></span> delivery · v0.4.0</div>
           <div class="user">
             <span class="avatar">{{ (auth.user()?.name || '?').charAt(0).toUpperCase() }}</span>
             <div class="grow"><div class="uname truncate">{{ auth.user()?.name }}</div><div class="umail truncate">{{ auth.user()?.email }}</div></div>

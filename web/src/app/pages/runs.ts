@@ -19,7 +19,7 @@ const FILTERS = ['all', 'running', 'waiting', 'succeeded', 'failed', 'cancelled'
       @else {
         <div class="card"><table class="table" data-testid="runs-table"><thead><tr><th>Run</th><th>Status</th><th>Waiting on</th><th class="num">Cost</th><th>Started</th></tr></thead><tbody>
           @for (r of rows(); track r.id) {
-            <tr class="click" [routerLink]="'/runs/' + r.id" data-testid="run-row"><td><div class="t">{{ r.title }}</div><div class="muted small">{{ r.workflow }} v{{ r.workflow_version }} · {{ r.started_by || 'the platform' }}</div></td>
+            <tr class="click" [routerLink]="'/runs/' + r.id" data-testid="run-row"><td><div class="t">{{ r.title }}</div><div class="muted small">{{ r.workflow }} v{{ r.workflow_version }} · {{ r.started_by || (r.trigger === 'webhook' ? 'an alert' : r.trigger === 'schedule' ? 'the schedule' : 'the platform') }}</div></td>
               <td><span class="chip" [class]="'chip ' + chip(r.status)">{{ rw(r) }}</span></td>
               <td class="small">@for (x of r.waiting_on; track $index) { <span>{{ x.label }}{{ x.event ? ' (' + x.event + ')' : '' }}</span> } @empty { <span class="muted">—</span> }</td>
               <td class="num">{{ money(r.cost_usd) }}</td><td class="muted small">{{ ago(r.created_at) }}</td></tr>

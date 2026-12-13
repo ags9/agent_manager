@@ -21,7 +21,7 @@ import { OutputView } from '../ui/output';
       <div class="page wide" data-testid="page-approval">
         <a class="back" routerLink="/inbox"><lucide-icon name="arrow-left" [size]="14" /> Inbox</a>
         <div class="page-head"><div class="grow"><div class="eyebrow">Approval · {{ a.workflow }}</div><h1>{{ a.title }}</h1>@if (a.question) { <p class="lead">{{ a.question }}</p> }
-          <div class="row meta"><a [routerLink]="'/runs/' + a.run_id">Run: {{ a.run_title }}</a><span class="muted">· started by {{ a.started_by || 'the platform' }}</span><span class="muted">· asked {{ ago(a.created_at) }}</span>
+          <div class="row meta"><a [routerLink]="'/runs/' + a.run_id">Run: {{ a.run_title }}</a><span class="muted">· started by {{ a.started_by || 'the platform (an alert or a schedule)' }}</span><span class="muted">· asked {{ ago(a.created_at) }}</span>
             @if (a.overdue) { <span class="chip red">overdue</span> } @if (a.evidence?.four_eyes) { <span class="chip">four eyes</span> }</div></div></div>
 
         @if (a.status !== 'pending') {

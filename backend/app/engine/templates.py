@@ -18,7 +18,24 @@ TEMPLATES = {
         "description": "The same path on real systems: a coding agent that runs as an Actions workflow opens a pull request, GitHub's checks decide whether it goes on, the review is posted on the pull request, and an approved change is merged. Needs a GitHub connection that lists the repository.",
         "steps": ["Start", "Write specification", "Approve specification", "Implement (GitHub)", "Wait for checks", "Review change", "Post review", "Approve change", "Merge", "Notify"],
     },
+    "ams_alert_to_resolution": {
+        "name": "Alert to resolution (managed services)",
+        "description": "A monitoring alert starts the run. An agent triages it — noise, a known issue, or one for an engineer — and a person confirms until the agent's record earns it the right to pass. Known issues get a proposed runbook, an approval, the fix, a health check and a written summary; anything else goes to a lead at once.",
+        "steps": ["Alert arrives", "Triage", "Confirm triage", "Noise? Known?", "Plan the fix", "Approve the fix", "Run the runbook", "Check health", "Summarize", "Notify"],
+    },
+    "ams_health_check": {
+        "name": "Scheduled health check (managed services)",
+        "description": "Every few minutes the platform calls a service's address itself. It speaks only when something changes: when the service starts failing an agent drafts a first diagnosis and the team is told; when it recovers the team is told once. Arrives as a draft: give it the address to watch.",
+        "steps": ["Every 5 minutes", "Check the address", "Changed?", "Diagnose", "Notify"],
+    },
+    "ams_shift_handover": {
+        "name": "Shift handover report (managed services)",
+        "description": "Twice a day an agent writes the handover from what actually happened in this workspace — runs, failures, decisions waiting, spend — and a lead approves it before it goes to the team.",
+        "steps": ["Every 12 hours", "Activity digest", "Write handover", "Approve", "Send to the team"],
+    },
 }
+
+_AMS = ("ams_alert_to_resolution", "ams_health_check", "ams_shift_handover")
 
 _AGENTS = [
     {"slug": "spec-writer", "name": "Spec writer", "kind": "prompt", "description": "Turns a ticket into a specification with acceptance criteria.",
@@ -27,10 +44,22 @@ _AGENTS = [
     {"slug": "coder", "name": "Coder", "kind": "external", "description": "An outside coding agent. Works on a feature branch and delivers a pull request.",
      "instructions": "adapter: simulated\nSwitch to 'adapter: callback' to hand jobs to a real coding agent that reports back to the step's callback door.",
      "scopes": ["repo:write:agent/*", "repo:read", "ci:read"], "budget_usd_per_run": 5.0, "budget_usd_per_day": 50.0},
-    {"slug": "github-coder", "name": "Coder (GitHub)", "kind": "external", "only": "github_ticket_to_merged_pull_request",
+    {"slug": "github-coder", "name": "Coder (GitHub)", "kind": "external", "only": ("github_ticket_to_merged_pull_request",),
      "description": "A coding agent that runs as an Actions workflow in the repository and delivers a pull request.",
      "instructions": "adapter: github\nworkflow: coding-agent.yml\ntimeout_minutes: 60",
      "scopes": [], "budget_usd_per_run": 5.0, "budget_usd_per_day": 50.0},
+    {"slug": "alert-triager", "name": "Alert triager", "kind": "prompt", "only": ("ams_alert_to_resolution",),
+     "description": "Reads a monitoring alert and says what it is: noise, a known issue with a runbook, or one for an engineer.",
+     "instructions": "You triage monitoring alerts for an application support team. Begin with exactly one line: 'VERDICT: noise', 'VERDICT: known issue' or 'VERDICT: needs an engineer'. Then give the evidence in the alert for that verdict, and for a known issue name the runbook. When in doubt, say it needs an engineer: a real incident called noise is the worst outcome.",
+     "scopes": ["alerts:read", "runbooks:read"], "budget_usd_per_run": 0.25, "budget_usd_per_day": 20.0},
+    {"slug": "incident-responder", "name": "Incident responder", "kind": "prompt", "only": ("ams_alert_to_resolution", "ams_health_check"),
+     "description": "Proposes what to do about a known issue or a failing service: probable cause, the runbook, the steps, the risk.",
+     "instructions": "You propose remediation for production incidents. State the probable cause and how sure you are, the runbook to run, the exact steps, and the risk of running it. Never propose an action outside the named service. If no runbook fits, say so and ask for an engineer.",
+     "scopes": ["alerts:read", "runbooks:read", "runbooks:run:approved"], "budget_usd_per_run": 0.5, "budget_usd_per_day": 20.0},
+    {"slug": "service-reporter", "name": "Service reporter", "kind": "prompt", "only": ("ams_alert_to_resolution", "ams_shift_handover"),
+     "description": "Writes what happened, for people who were not there: incident summaries and shift handovers.",
+     "instructions": "You write for an application support team. Be factual and short: what happened, what was done, what is still open, what the next person should look at first. Never state a cause that the material does not support.",
+     "scopes": ["workspace:read"], "budget_usd_per_run": 0.25, "budget_usd_per_day": 10.0},
     {"slug": "reviewer", "name": "Reviewer", "kind": "prompt", "description": "Reads a change against its specification and reports findings.",
      "instructions": "You review code changes against a specification. Report blocking findings first, then non-blocking ones. Say plainly when you found nothing blocking.",
      "scopes": ["repo:read"], "budget_usd_per_run": 0.5, "budget_usd_per_day": 10.0},
@@ -47,7 +76,7 @@ def ensure_agents(db: Session, workspace_id: uuid.UUID, key: str = "") -> dict[s
     for spec in _AGENTS:
         spec = dict(spec)
         only = spec.pop("only", None)
-        if only and only != key:
+        if (only and key not in only) or (not only and key in _AMS):
             continue
         a = db.scalar(select(Agent).where(Agent.workspace_id == workspace_id, Agent.slug == spec["slug"]))
         if not a:
@@ -71,6 +100,8 @@ def build(db: Session, workspace_id: uuid.UUID, key: str) -> dict:
 
     if key == "github_ticket_to_merged_pull_request":
         return _github(a, node, edge)
+    if key in _AMS:
+        return {"ams_alert_to_resolution": _ams_alert, "ams_health_check": _ams_health, "ams_shift_handover": _ams_handover}[key](a, node, edge)
     nodes = [
         node("start", "trigger.manual", "Start", 40, 60, inputs=[
             {"name": "ticket_title", "label": "Ticket title", "type": "text", "required": True},
@@ -138,4 +169,74 @@ def _github(a: dict[str, Agent], node, edge) -> dict:
              edge("review", "post_review", "out"), edge("post_review", "approve_change", "ok"), edge("post_review", "approve_change", "failed"),
              edge("approve_change", "merge", "approved"), edge("approve_change", "code", "changes"), edge("approve_change", "rejected", "rejected"),
              edge("merge", "done", "ok"), edge("merge", "merge_failed", "failed")]
+    return {"nodes": nodes, "edges": edges}
+
+
+def _ams_alert(a: dict[str, Agent], node, edge) -> dict:
+    alert = "Service: {{inputs.service}}\nSeverity: {{inputs.severity}}\nAlert: {{inputs.summary}}\n\nDetails:\n{{inputs.details}}"
+    nodes = [
+        node("start", "trigger.webhook", "Alert arrives", 40, 60, dedupe="{{inputs.service}}: {{inputs.summary}}", inputs=[
+            {"name": "service", "label": "Service", "type": "text", "required": True},
+            {"name": "severity", "label": "Severity", "type": "text"},
+            {"name": "summary", "label": "What the alert says", "type": "text", "required": True},
+            {"name": "details", "label": "Details", "type": "textarea"}]),
+        node("triage", "agent.task", "Triage", 350, 60, agent_id=str(a["alert-triager"].id), task="triage_alert",
+             prompt="Triage this alert.\n\n" + alert + "\n\nReviewer's note on your previous triage (if any):\n{{steps.confirm_triage.note}}"),
+        node("confirm_triage", "human.approval", "Confirm triage", 660, 60, title="Triage: {{inputs.summary}}",
+             question="Is the verdict right? Edit the first line if it is not: the run goes where the verdict says.",
+             subject="triage", context=[], role="approver", gate="by_track_record", due_hours=0.25,
+             if_wrong="A real incident confirmed as noise is closed and nobody looks at it until it alerts again. A wrong 'known issue' is caught at the next approval, before anything is run."),
+        node("is_noise", "control.branch", "Noise?", 970, 60, value="{{steps.triage.text}}", op="contains", against="VERDICT: noise"),
+        node("is_known", "control.branch", "Known issue?", 40, 340, value="{{steps.triage.text}}", op="contains", against="VERDICT: known"),
+        node("plan", "agent.task", "Plan the fix", 350, 340, agent_id=str(a["incident-responder"].id), task="plan_remediation",
+             prompt="Propose the remediation for this alert.\n\n" + alert + "\n\nTriage:\n{{steps.triage.text}}\n\nApprover's note on your previous plan (if any):\n{{steps.approve_fix.note}}"),
+        node("approve_fix", "human.approval", "Approve the fix", 660, 340, title="Fix: {{inputs.summary}}",
+             question="May this runbook be run against {{inputs.service}} now?",
+             subject="plan", context=["triage"], role="approver", gate="always", due_hours=0.5,
+             if_wrong="The runbook is run against the live service. A wrong runbook can turn a degraded service into an outage."),
+        node("remediate", "system.action", "Run the runbook", 970, 340, action="runbook.run", target="{{inputs.service}}", detail="{{steps.plan.text}}", simulate_result="pass"),
+        node("verify", "system.action", "Check health", 40, 620, action="health.check", target="{{inputs.service}}", simulate_result="pass"),
+        node("summary", "agent.task", "Summarize", 350, 620, agent_id=str(a["service-reporter"].id), task="write_incident_summary",
+             prompt="Write the incident summary.\n\n" + alert + "\n\nTriage:\n{{steps.triage.text}}\n\nWhat was done:\n{{steps.plan.text}}\n\nHealth afterwards:\n{{steps.verify.text}}"),
+        node("resolved", "notify", "Tell the team it is resolved", 660, 620, to_role="member", title="Resolved: {{inputs.summary}}", message="{{steps.summary.text}}"),
+        node("close_noise", "system.action", "Close as noise", 970, 620, action="ticket.comment", target="{{inputs.service}}", detail="Closed as noise.\n\n{{steps.triage.text}}", simulate_result="pass"),
+        node("escalate", "notify", "Hand to an engineer", 350, 900, to_role="lead", title="Needs an engineer: {{inputs.summary}}",
+             message="{{inputs.service}} ({{inputs.severity}})\n\n{{steps.triage.text}}\n\n{{steps.remediate.text}} {{steps.verify.text}}"),
+    ]
+    edges = [edge("start", "triage"), edge("triage", "confirm_triage", "out"), edge("confirm_triage", "is_noise", "approved"), edge("confirm_triage", "triage", "changes"),
+             edge("confirm_triage", "escalate", "rejected"), edge("is_noise", "close_noise", "then"), edge("is_noise", "is_known", "else"), edge("is_known", "plan", "then"),
+             edge("is_known", "escalate", "else"), edge("plan", "approve_fix", "out"), edge("approve_fix", "remediate", "approved"), edge("approve_fix", "plan", "changes"),
+             edge("approve_fix", "escalate", "rejected"), edge("remediate", "verify", "ok"), edge("remediate", "escalate", "failed"), edge("verify", "summary", "ok"),
+             edge("verify", "escalate", "failed"), edge("summary", "resolved", "out")]
+    return {"nodes": nodes, "edges": edges}
+
+
+def _ams_health(a: dict[str, Agent], node, edge) -> dict:
+    nodes = [
+        node("start", "trigger.schedule", "Every 5 minutes", 40, 60, every_minutes=5),
+        node("check", "http.check", "Check the address", 350, 60, url="", expect_status=200, contains="", timeout_seconds=10),
+        node("newly_failing", "control.branch", "Newly failing?", 660, 60, value="{{steps.check.changed}}", op="equals", against="true"),
+        node("diagnose", "agent.task", "First diagnosis", 970, 60, agent_id=str(a["incident-responder"].id), task="diagnose_outage",
+             prompt="A scheduled health check has started failing. Give a first diagnosis and what to look at.\n\n{{steps.check.text}}"),
+        node("tell_failing", "notify", "Tell the team it is failing", 970, 340, to_role="approver", title="Failing: {{steps.check.url}}", message="{{steps.check.text}}\n\n{{steps.diagnose.text}}"),
+        node("recovered", "control.branch", "Just recovered?", 350, 340, value="{{steps.check.changed}}", op="equals", against="true"),
+        node("tell_recovered", "notify", "Tell the team it recovered", 660, 340, to_role="approver", title="Recovered: {{steps.check.url}}", message="{{steps.check.text}}"),
+    ]
+    edges = [edge("start", "check"), edge("check", "newly_failing", "failed"), edge("newly_failing", "diagnose", "then"), edge("diagnose", "tell_failing", "out"),
+             edge("diagnose", "tell_failing", "failed"), edge("check", "recovered", "ok"), edge("recovered", "tell_recovered", "then")]
+    return {"nodes": nodes, "edges": edges}
+
+
+def _ams_handover(a: dict[str, Agent], node, edge) -> dict:
+    nodes = [
+        node("start", "trigger.schedule", "Every 12 hours", 40, 60, every_minutes=720),
+        node("digest", "workspace.digest", "Activity digest", 350, 60, hours=12),
+        node("write", "agent.task", "Write handover", 660, 60, agent_id=str(a["service-reporter"].id), task="write_handover",
+             prompt="Write the shift handover from this activity. Lead with what the next shift must do first.\n\n{{steps.digest.text}}\n\nLead's note on your previous draft (if any):\n{{steps.approve.note}}"),
+        node("approve", "human.approval", "Approve handover", 970, 60, title="Shift handover", question="Is this what the next shift needs to know? Edit it if something is missing.",
+             subject="write", context=["digest"], role="lead", gate="by_track_record", due_hours=1,
+             if_wrong="The next shift starts from this. Something left out is something they do not know to look at."),
+        node("send", "notify", "Send to the team", 970, 340, to_role="member", title="Shift handover", message="{{steps.write.text}}"),
+    ]
+    edges = [edge("start", "digest"), edge("digest", "write", "out"), edge("write", "approve", "out"), edge("approve", "send", "approved"), edge("approve", "write", "changes")]
     return {"nodes": nodes, "edges": edges}

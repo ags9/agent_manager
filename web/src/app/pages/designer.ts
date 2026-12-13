@@ -26,10 +26,12 @@ const WARN = ['changes', 'else'], BAD = ['rejected', 'failed'];
           <input class="name" [ngModel]="name()" (ngModelChange)="name.set($event); dirty.set(true)" [disabled]="!can" aria-label="Workflow name" data-testid="wf-name" />
           <span class="chip" [class.green]="w.status === 'ready' && !dirty()" data-testid="wf-status">{{ dirty() ? 'unsaved changes' : w.status }}</span>
           <span class="muted small">v{{ w.version }}</span>
+          @if (w.trigger === 'schedule' && w.status === 'ready' && !dirty()) { <span class="chip blue" data-testid="wf-trigger"><lucide-icon name="clock" [size]="11" /> runs itself every {{ w.every_minutes }} min</span> }
+          @if (w.trigger === 'webhook' && w.status === 'ready' && !dirty()) { <span class="chip blue" data-testid="wf-trigger"><lucide-icon name="webhook" [size]="11" /> starts on an alert</span> }
           <span class="grow"></span>
           @if (w.issues.length && !dirty()) { <button type="button" class="btn sm issuesbtn" (click)="pick(null)" data-testid="wf-issues"><lucide-icon name="triangle-alert" [size]="13" /> {{ w.issues.length }} to settle</button> }
           @if (can) { <button type="button" class="btn" [disabled]="!dirty() || saving()" (click)="save()" data-testid="wf-save"><lucide-icon name="save" [size]="14" /> Save</button> }
-          <button type="button" class="btn primary" [disabled]="dirty() || w.status !== 'ready' || !!auth.workspace()?.archived" [title]="auth.workspace()?.archived ? 'This workspace is archived' : dirty() ? 'Save first' : w.status !== 'ready' ? 'Settle the issues first' : ''" (click)="openStart()" data-testid="wf-run"><lucide-icon name="play" [size]="14" /> Start a run</button>
+          <button type="button" class="btn primary" [disabled]="dirty() || w.status !== 'ready' || !!auth.workspace()?.archived" [title]="auth.workspace()?.archived ? 'This workspace is archived' : dirty() ? 'Save first' : w.status !== 'ready' ? 'Settle the issues first' : ''" (click)="openStart()" data-testid="wf-run"><lucide-icon name="play" [size]="14" /> {{ w.trigger && w.trigger !== 'manual' ? 'Try a run by hand' : 'Start a run' }}</button>
         </header>
         <div class="work">
           @if (can) {
@@ -75,6 +77,16 @@ const WARN = ['changes', 'else'], BAD = ['rejected', 'failed'];
               <div class="pbody">
                 <div class="field"><label class="label" for="f-label">Label</label><input id="f-label" class="input" [ngModel]="n.label" (ngModelChange)="patch(n.id, 'label', $event)" [disabled]="!can" data-testid="f-label" /></div>
                 <div class="ref small">Later steps refer to this one as <code>{{ refOf(n) }}</code></div>
+                @if (n.kind === 'trigger.webhook') {
+                  <div class="hook" data-testid="hook">
+                    <span class="label">This workflow's address</span>
+                    @if (w.hook && !dirty()) {
+                      <code class="addr" data-testid="hook-address">{{ origin + w.hook }}</code>
+                      <button type="button" class="btn sm" style="align-self: flex-start" (click)="copy(origin + w.hook)"><lucide-icon name="copy" [size]="12" /> Copy</button>
+                      <span class="hint">Another system starts a run by sending a POST with a JSON body here. The token in the address is the key: treat the address as a secret.</span>
+                    } @else { <span class="hint">{{ can ? 'Save the workflow to get its address.' : 'Shown to leads, admins and owners.' }}</span> }
+                  </div>
+                }
                 @for (f of kind(n)?.fields; track f.key) {
                   <div class="field">
                     @if (f.type !== 'toggle' && f.type !== 'nodes' && f.type !== 'inputs') { <label class="label" [for]="'f-' + f.key">{{ f.label }}{{ f.required ? ' *' : '' }}</label> } @else if (f.type !== 'toggle') { <span class="label">{{ f.label }}</span> }
@@ -151,6 +163,7 @@ const WARN = ['changes', 'else'], BAD = ['rejected', 'failed'];
     .zoom { position: absolute; left: 12px; bottom: 12px; display: flex; flex-direction: column; background: var(--bg-card); border: 1px solid var(--border-default); } .zoom button { width: 28px; height: 28px; border: none; background: none; color: var(--ink-2); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; } .zoom button:hover { background: var(--sunk); }
     .hint0 { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--ink-3); pointer-events: none; }
     .panel { width: 360px; flex-shrink: 0; overflow-y: auto; border-left: 1px solid var(--border-default); background: var(--bg-surface); } .phead { display: flex; gap: 12px; padding: 16px; border-bottom: 1px solid var(--line); } .pbody { display: flex; flex-direction: column; gap: 14px; padding: 16px; }
+    .hook { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--border-default); background: var(--bg-card); } .addr { display: block; padding: 8px; background: var(--input); font-size: 11px; word-break: break-all; user-select: all; }
     .ref { color: var(--ink-3); margin-top: -8px; } .ref code { background: var(--sunk); padding: 1px 5px; border-radius: 0; color: var(--ink-2); } .check { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; } .checks { display: flex; flex-direction: column; gap: 5px; max-height: 180px; overflow: auto; }
     .ins { display: flex; flex-direction: column; gap: 8px; } .in { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; background: var(--bg-card); border: 1px solid var(--border-default); border-radius: 0; align-items: center; } .in .input { height: 30px; font-size: 12.5px; }
     .issues { display: flex; flex-direction: column; gap: 6px; } .issue { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--amber) 35%, var(--line)); background: var(--amber-soft); color: var(--ink); border-radius: 0; font: 12.5px var(--sans); text-align: left; cursor: pointer; } .issue lucide-icon { color: var(--amber); margin-top: 2px; }
@@ -169,6 +182,8 @@ export class Designer {
   private drag: { kind: 'pan' | 'node' | 'link'; id?: string; handle?: string; sx: number; sy: number; ox: number; oy: number; moved: boolean } | null = null;
   private fitted = false;
   get can() { return this.auth.atLeast('lead'); }
+  readonly origin = location.origin;
+  copy(text: string) { void navigator.clipboard?.writeText(text).then(() => this.toasts.ok('Copied.'), () => this.toasts.info('Select the address and copy it.')); }
 
   readonly node = computed(() => this.nodes().find((n) => n.id === this.sel()) ?? null);
   readonly issueNodes = computed(() => new Set(this.dirty() ? [] : (this.wf()?.issues ?? []).map((i) => i.node).filter((x): x is string => !!x)));
@@ -213,13 +228,17 @@ export class Designer {
     const c = n.config;
     if (n.kind.startsWith('agent.')) return this.agents().find((a) => a.id === c['agent_id'])?.name ?? 'No agent picked';
     if (n.kind === 'human.approval') return `${c['role'] ?? 'approver'} decides · ${c['gate'] === 'by_track_record' ? 'by track record' : 'every time'}`;
+    if (n.kind === 'trigger.webhook') return 'when another system posts';
+    if (n.kind === 'trigger.schedule') return `every ${c['every_minutes'] ?? 15} min`;
+    if (n.kind === 'http.check') return String(c['url'] || 'No address yet');
+    if (n.kind === 'workspace.digest') return `last ${c['hours'] ?? 12} hours`;
     if (n.kind.startsWith('github.')) return String(c['workflow'] ?? c['repository'] ?? 'GitHub');
     if (n.kind === 'system.action') return String(c['action'] ?? 'No action picked');
     if (n.kind === 'control.wait') return String(c['event'] ?? '');
     if (n.kind === 'notify') return `to ${c['to_role'] ?? 'starter'}`;
     return this.kind(n)?.label ?? '';
   }
-  refOf(n: WfNode) { return n.kind === 'trigger.manual' ? '{{inputs.name}}' : `{{steps.${n.id}.${n.kind === 'agent.external' ? 'pull_request.number' : n.kind === 'human.approval' ? 'note' : 'text'}}}`; }
+  refOf(n: WfNode) { return n.kind.startsWith('trigger.') ? '{{inputs.name}}' : `{{steps.${n.id}.${n.kind === 'agent.external' ? 'pull_request.number' : n.kind === 'human.approval' ? 'note' : 'text'}}}`; }
   iconOf(k: string) { return look(k).icon; } toneOf(k: string) { return tone(look(k).tone); } softOf(k: string) { return toneSoft(look(k).tone); }
   others(n: WfNode) { return this.nodes().filter((o) => o.id !== n.id && !this.kind(o)?.entry); }
   agentsOf(f: Field) { return this.agents().filter((a) => !f.agent_kind || a.kind === f.agent_kind); }
@@ -237,7 +256,7 @@ export class Designer {
   dropInput(n: WfNode, i: number) { this.cfg(n.id, 'inputs', this.inputsOf(n).filter((_, j) => j !== i)); }
   add(kindKey: string) {
     const k = this.reg()?.kinds[kindKey]; if (!k) return;
-    const base = kindKey === 'trigger.manual' ? 'start' : kindKey.split('.').pop()!; let id = base, i = 2; const taken = new Set(this.nodes().map((n) => n.id)); while (taken.has(id)) id = `${base}_${i++}`;
+    const base = kindKey.startsWith('trigger.') ? 'start' : kindKey.split('.').pop()!; let id = base, i = 2; const taken = new Set(this.nodes().map((n) => n.id)); while (taken.has(id)) id = `${base}_${i++}`;
     const el = this.canvas()?.nativeElement; const cx = ((el?.clientWidth ?? 800) / 2 - this.pan().x) / this.zoom() - W / 2, cy = ((el?.clientHeight ?? 500) / 2 - this.pan().y) / this.zoom() - 40;
     const config: Record<string, unknown> = {}; for (const f of k.fields) if (f.default !== undefined) config[f.key] = f.default;
     const jitter = (this.nodes().length % 5) * 18;

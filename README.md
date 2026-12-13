@@ -24,7 +24,7 @@ budgets, the scorecard and autonomy, the record, model calls through a real conn
 through a GitHub connection (below).
 
 Simulated, and labeled so wherever it appears: the first template's coding agent (`adapter: simulated`) and its
-`system.action` steps (CI, deploy, ticket comment), and all text from the stub model.
+`system.action` steps (CI, deploy, ticket comment, runbook, health check), and all text from the stub model.
 
 ## GitHub
 
@@ -46,6 +46,25 @@ again every `AGENT_MANAGER_POLL_SECONDS` (15); no inbound webhook is needed.
 
 A token needs, on the listed repositories: read and write on Contents, Pull requests and Actions; read on Checks and
 Commit statuses. `backend/tools/mock_github.py` is a stand-in GitHub for development and tests.
+
+## Managed services
+
+Three templates for an application support team, and the pieces they need:
+
+- **Start on an alert.** A workflow has its own address; a monitoring tool posts JSON to it and a run starts, with no
+  sign-in (the token in the address is the key). The same alert arriving again while its run is in progress is counted
+  on that run instead of starting another.
+- **Start on a schedule.** The platform starts the run itself every N minutes; a run still in progress postpones the next.
+- **Check an address.** A real call to a health endpoint: status, optional text, time. It reports whether the result
+  changed since the previous run, so a workflow speaks only when a service starts failing or recovers.
+- **Activity digest.** What happened in the workspace over a period, as text for a handover.
+
+"Alert to resolution" triages an alert (noise, a known issue, one for an engineer); a person confirms the triage until
+the agent's record earns it the right to pass, and a fix is always approved by a person before it is run.
+"Scheduled health check" watches an address. "Shift handover report" writes the handover from the workspace's activity.
+
+Still simulated in these templates, and labeled so: running a runbook, the health check after a fix, and closing a
+ticket — there is no connector yet for the client's runbook or ticket systems.
 
 ## Workspaces
 
@@ -112,7 +131,7 @@ with, 10), `MAX_VISITS_PER_NODE` (default 5), `TOKEN_MINUTES`.
 ## Checks
 
 ```bash
-cd backend && .venv/bin/python -m pytest tests -q     # 21 tests against agent_manager_test
+cd backend && .venv/bin/python -m pytest tests -q     # 26 tests against agent_manager_test
 cd web && npx ng lint && npx ng build
 ```
 

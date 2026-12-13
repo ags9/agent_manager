@@ -8,6 +8,7 @@ Loops are allowed; no node runs more than `max_visits_per_node` times in one run
 """
 import hashlib
 import hmac
+import json
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -17,7 +18,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.config import settings
-from app.engine import github_steps, providers
+from app.engine import github_steps, providers, watch_steps
 from app.engine.kinds import KINDS, default_handle
 from app.engine.outcomes import StepFailed, Waiting
 from app.engine.record import notify, record
@@ -194,6 +195,12 @@ def _run_system_action(db: Session, run: Run, step: Step, cfg: dict) -> tuple[di
                "text": f"{'Deployed to' if ok else 'Deployment failed on'} {target or 'the environment'} (simulated)."}
     elif action == "ticket.comment":
         out = {"simulated": True, "action": action, "target": target, "result": "commented", "text": f"Comment added to {target or 'the ticket'} (simulated)."}
+    elif action == "runbook.run":
+        out = {"simulated": True, "action": action, "target": target, "result": "completed" if ok else "failed",
+               "text": f"Runbook {'completed' if ok else 'failed'}: {target or 'the runbook'} (simulated — no runbook connector is installed)."}
+    elif action == "health.check":
+        out = {"simulated": True, "action": action, "target": target, "result": "healthy" if ok else "failing",
+               "text": f"{target or 'The service'} is {'healthy' if ok else 'still failing'} (simulated check)."}
     else:
         raise StepFailed("ACTION-UNKNOWN", f"There is no action named '{action}'.")
     record(db, run.workspace_id, "system.action", out["text"], run_id=run.id, step_id=step.id, data=step.input | {"result": out["result"], "simulated": True})
@@ -233,7 +240,8 @@ def _github(fn):
 
 
 RUNNERS = {"github.checks": _github(github_steps.run_checks), "github.comment": _github(github_steps.run_comment), "github.merge": _github(github_steps.run_merge),
-           "github.dispatch": _github(github_steps.run_dispatch), "trigger.manual": _run_trigger, "agent.task": _run_agent_task, "agent.external": _run_agent_external, "human.approval": _run_approval,
+           "github.dispatch": _github(github_steps.run_dispatch), "http.check": _github(watch_steps.run_http_check), "workspace.digest": _github(watch_steps.run_digest),
+           "trigger.webhook": _run_trigger, "trigger.schedule": _run_trigger, "trigger.manual": _run_trigger, "agent.task": _run_agent_task, "agent.external": _run_agent_external, "human.approval": _run_approval,
            "system.action": _run_system_action, "control.branch": _run_branch, "control.wait": _run_wait, "notify": _run_notify}
 
 
@@ -371,16 +379,76 @@ def poll_waiting(db: Session) -> int:
     return n
 
 
-def start_run(db: Session, workflow, inputs: dict, user: User | None, title: str | None = None) -> Run:
-    entry = next((n for n in workflow.definition.get("nodes", []) if KINDS.get(n["kind"], {}).get("entry")), None)
+def hook_token(workflow_id: uuid.UUID) -> str:
+    return hmac.new(settings.secret_key.encode(), f"hook:{workflow_id}".encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def entry_of(definition: dict) -> dict | None:
+    return next((n for n in (definition or {}).get("nodes", []) if KINDS.get(n["kind"], {}).get("entry")), None)
+
+
+def start_run(db: Session, workflow, inputs: dict, user: User | None, title: str | None = None, trigger: str = "manual", dedupe: str | None = None) -> Run:
+    entry = entry_of(workflow.definition)
+    named = next((str(inputs[k]) for k in ("ticket_title", "title", "summary", "alert", "name") if str(inputs.get(k) or "").strip()), None)
+    if not title and not named and trigger == "schedule":
+        named = f"{workflow.name} · {now():%Y-%m-%d %H:%M} UTC"
     run = Run(workspace_id=workflow.workspace_id, workflow_id=workflow.id, workflow_name=workflow.name, workflow_version=workflow.version,
-              definition=workflow.definition, inputs=inputs, state={"steps": {}, "visits": {}}, frontier=[entry["id"]] if entry else [],
-              started_by=user.id if user else None, title=title or str(inputs.get("ticket_title") or inputs.get("title") or workflow.name))
+              definition=workflow.definition, inputs=inputs, state={"steps": {}, "visits": {}, "trigger": trigger, "dedupe": dedupe, "repeats": 0},
+              frontier=[entry["id"]] if entry else [], started_by=user.id if user else None, title=(title or named or workflow.name)[:300])
     db.add(run)
     db.flush()
-    record(db, run.workspace_id, "run.started", f"Run started: {run.title}", actor_kind="person" if user else "system", actor=(user.name if user else "platform"),
-           run_id=run.id, data={"workflow": workflow.name, "version": workflow.version, "inputs": inputs})
+    how = {"manual": "Run started", "webhook": "Run started by an incoming alert", "schedule": "Run started on schedule"}.get(trigger, "Run started")
+    record(db, run.workspace_id, "run.started", f"{how}: {run.title}", actor_kind="person" if user else "system", actor=(user.name if user else "platform"),
+           run_id=run.id, data={"workflow": workflow.name, "version": workflow.version, "inputs": inputs, "trigger": trigger})
     return advance(db, run)
+
+
+def start_from_hook(db: Session, workflow, payload: dict) -> tuple[Run, bool]:
+    """Another system posted to a workflow's address. Returns the run, and whether this was a repeat counted on a run in progress."""
+    cfg = (entry_of(workflow.definition) or {}).get("config") or {}
+    inputs: dict = {}
+    for f in cfg.get("inputs") or []:
+        v = payload.get(f.get("name"))
+        inputs[f["name"]] = "" if v is None else v if isinstance(v, str) else json.dumps(v, default=str)
+    missing = [f.get("label") or f["name"] for f in cfg.get("inputs") or [] if f.get("required") and not inputs.get(f["name"], "").strip()]
+    if missing:
+        raise StepFailed("INPUTS-MISSING", f"What was posted lacks: {', '.join(missing)}.")
+    inputs["payload"] = json.dumps(payload, indent=2, default=str)[:20000]
+    key = render(cfg.get("dedupe"), {"inputs": inputs}).strip() or None
+    if key:
+        for active in db.scalars(select(Run).where(Run.workflow_id == workflow.id, Run.status.in_(["running", "waiting"]))):
+            if (active.state or {}).get("dedupe") == key:
+                state = dict(active.state)
+                state["repeats"] = int(state.get("repeats") or 0) + 1
+                active.state = state
+                flag_modified(active, "state")
+                record(db, active.workspace_id, "run.repeat", f"The same alert arrived again ({state['repeats']} repeat{'s' if state['repeats'] != 1 else ''}): {key}", run_id=active.id)
+                db.commit()
+                return active, True
+    return start_run(db, workflow, inputs, None, trigger="webhook", dedupe=key), False
+
+
+def run_schedules(db: Session) -> int:
+    """Start every scheduled workflow that is due. One at a time per workflow: a run still in progress postpones the next."""
+    from app.models import Workflow
+    n = 0
+    for wf in db.scalars(select(Workflow).where(Workflow.status == "ready")).all():
+        entry = entry_of(wf.definition)
+        if not entry or entry["kind"] != "trigger.schedule":
+            continue
+        ws = db.get(Workspace, wf.workspace_id)
+        if not ws or ws.archived_at:
+            continue
+        try:
+            every = max(1.0, float((entry.get("config") or {}).get("every_minutes") or 15))
+        except (TypeError, ValueError):
+            every = 15.0
+        last = db.scalar(select(Run).where(Run.workflow_id == wf.id, Run.started_by.is_(None)).order_by(Run.created_at.desc()).limit(1))
+        if last and (last.status in ("running", "waiting") or (now() - last.created_at).total_seconds() < every * 60):
+            continue
+        start_run(db, wf, {}, None, trigger="schedule")
+        n += 1
+    return n
 
 
 def escalate_overdue(db: Session) -> int:
@@ -401,12 +469,13 @@ def escalate_overdue(db: Session) -> int:
 
 def tick(db: Session) -> int:
     """The worker's pass: carry any run left with a frontier (a restart mid-run), look again at steps waiting on an
-    outside system, then check overdue approvals."""
+    outside system, start scheduled workflows that are due, then check overdue approvals."""
     n = 0
     for run in db.scalars(select(Run).where(Run.status == "running")).all():
         if run.frontier:
             advance(db, run)
             n += 1
     n += poll_waiting(db)
+    n += run_schedules(db)
     escalate_overdue(db)
     return n

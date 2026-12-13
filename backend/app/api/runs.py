@@ -1,6 +1,6 @@
 import uuid
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Header, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -36,6 +36,7 @@ def run_out(db: Session, r: Run, full: bool = True) -> dict:
            "cost_usd": r.cost_usd, "error": r.error, "started_by": starter.name if starter else None,
            "created_at": r.created_at.isoformat(), "finished_at": r.finished_at.isoformat() if r.finished_at else None}
     waiting = db.scalars(select(Step).where(Step.run_id == r.id, Step.status == "waiting")).all()
+    out["trigger"], out["repeats"] = (r.state or {}).get("trigger") or "manual", int((r.state or {}).get("repeats") or 0)
     out["waiting_on"] = [{"label": s.label, "kind": s.kind, "event": s.wait_event if s.kind == "control.wait" else "GitHub" if (s.wait_event or "").startswith("poll:") else None} for s in waiting]
     if full:
         agents = {a.id: a.name for a in db.scalars(select(Agent).where(Agent.workspace_id == r.workspace_id))}
@@ -223,6 +224,26 @@ def overview(user: Member = Depends(current_member), db: Session = Depends(get_d
 
 
 # ── the callback door for outside agents ────────────────────────────────────
+
+@router.post("/hooks/workflows/{workflow_id}")
+def workflow_hook(workflow_id: uuid.UUID, payload: dict, token: str | None = Query(default=None), x_hook_token: str | None = Header(default=None), db: Session = Depends(get_db)):
+    """Another system — a monitoring tool, say — starts a run by posting JSON here. The token is part of the workflow's address."""
+    from app.engine.executor import entry_of, hook_token, start_from_hook
+    from app.models import Workflow, Workspace
+    wf = db.get(Workflow, workflow_id)
+    entry = entry_of(wf.definition) if wf else None
+    if not wf or not entry or entry["kind"] != "trigger.webhook" or (token or x_hook_token) != hook_token(workflow_id):
+        raise Refusal(404, "HOOK-UNKNOWN", "Nothing is listening at that address.")
+    if db.get(Workspace, wf.workspace_id).archived_at:
+        raise Refusal(409, "WORKSPACE-ARCHIVED", "That workspace is archived; nothing can be started in it.")
+    if wf.status != "ready":
+        raise Refusal(409, "WORKFLOW-NOT-READY", "That workflow is a draft and cannot be started yet.")
+    try:
+        run, repeat = start_from_hook(db, wf, payload)
+    except StepFailed as e:
+        raise Refusal(422, e.code, e.message)
+    return {"run_id": str(run.id), "status": run.status, "repeat": repeat}
+
 
 @router.post("/hooks/steps/{step_id}")
 def step_callback(step_id: uuid.UUID, body: CallbackIn, token: str = Query(...), db: Session = Depends(get_db)):

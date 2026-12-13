@@ -207,7 +207,7 @@ def test_a_definition_is_checked_in_words_and_a_draft_does_not_run(admin: Api, w
     r = admin.post(f"/api/workflows/{workflow['id']}/runs", {"inputs": {"ticket_title": "Only a title"}})
     assert r.status_code == 422 and r.json()["code"] == "INPUTS-MISSING" and r.json()["context"]["missing"] == ["Repository"]
     reg = admin.get("/api/registry").json()
-    assert list(reg["kinds"]) == ["trigger.manual", "agent.task", "agent.external", "human.approval", "system.action", "github.checks", "github.comment", "github.merge", "github.dispatch", "control.branch", "control.wait", "notify"]
+    assert list(reg["kinds"]) == ["trigger.manual", "trigger.webhook", "trigger.schedule", "agent.task", "agent.external", "human.approval", "system.action", "http.check", "workspace.digest", "github.checks", "github.comment", "github.merge", "github.dispatch", "control.branch", "control.wait", "notify"]
     assert reg["kinds"]["human.approval"]["handles"] == ["approved", "changes", "rejected"] and reg["templates"][0]["key"] == "ticket_to_tested_change"
     # a workflow with runs in progress is not deleted from under them
     start(admin, workflow)

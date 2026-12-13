@@ -17,7 +17,7 @@ import { OutputView } from '../ui/output';
       <div class="page wide" data-testid="page-run">
         <a class="back" routerLink="/runs"><lucide-icon name="arrow-left" [size]="14" /> Runs</a>
         <div class="page-head"><div class="grow"><div class="eyebrow">Run · <a [routerLink]="'/workflows/' + r.workflow_id">{{ r.workflow }}</a> v{{ r.workflow_version }}</div><h1>{{ r.title }}</h1>
-          <div class="row meta"><span class="chip" [class]="'chip ' + chip(r.status)" data-testid="run-status">{{ rw(r) }}</span><span class="muted">started by {{ r.started_by || 'the platform' }} · {{ ago(r.created_at) }}</span><span class="muted">· cost <span class="mono">{{ money(r.cost_usd) }}</span></span></div>
+          <div class="row meta"><span class="chip" [class]="'chip ' + chip(r.status)" data-testid="run-status">{{ rw(r) }}</span><span class="muted">{{ r.started_by ? 'started by ' + r.started_by : r.trigger === 'webhook' ? 'started by an incoming alert' : r.trigger === 'schedule' ? 'started on schedule' : 'started by the platform' }} · {{ ago(r.created_at) }}</span>@if (r.repeats) { <span class="chip amber" data-testid="run-repeats">the same alert arrived {{ r.repeats }} more time{{ r.repeats === 1 ? '' : 's' }}</span> }<span class="muted">· cost <span class="mono">{{ money(r.cost_usd) }}</span></span></div>
           @if (r.error) { <p class="err">{{ r.error }}</p> }</div>
           @if (live()) { <button type="button" class="btn danger" (click)="cancel()" data-testid="run-cancel"><lucide-icon name="x" [size]="14" /> Cancel run</button> }
         </div>
@@ -97,7 +97,8 @@ export class RunPage {
   onHub(s: Step) { return s.status === 'waiting' && (s.wait_event ?? '').startsWith('poll:'); }
   rw(r: Run) { return runWord(r); }
   sw(s: Step) { const st = this.stepStatus(s); return st === 'waiting' && (s.wait_event ?? '').startsWith('poll:') ? 'waiting on GitHub' : st === 'waiting' && s.kind === 'control.wait' ? 'waiting for an event' : word(st); }
-  stepStatus(s: Step) { return s.kind === 'human.approval' && s.status === 'succeeded' && s.handle ? (s.handle === 'approved' ? (s.output['auto'] ? 'auto' : 'approved') : s.handle) : s.status; }
+  stepStatus(s: Step) { if (s.status === 'succeeded' && s.handle === 'failed') return 'failed';   // a check that ran and found a failure
+    return s.kind === 'human.approval' && s.status === 'succeeded' && s.handle ? (s.handle === 'approved' ? (s.output['auto'] ? 'auto' : 'approved') : s.handle) : s.status; }
   hasOut(s: Step) { return Object.keys(s.output ?? {}).filter((k) => k !== 'poll').length > 0; }
   json(o: unknown) { return JSON.stringify(o ?? {}, null, 2); }
   ago(s: string) { return when(s); } at(s: string) { return clock(s); } chip(s: string) { return STATUS_CHIP[s] ?? ''; } w(s: string) { return word(s); } money(n: number) { return usd(n); }

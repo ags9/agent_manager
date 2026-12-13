@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     autonomy_streak: int = 10
     # No node may run more often than this within one run (loops must end).
     max_visits_per_node: int = 5
-    version: str = "0.3.0"
+    version: str = "0.4.0"
 
 
 settings = Settings()

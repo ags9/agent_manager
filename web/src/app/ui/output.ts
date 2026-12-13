@@ -27,7 +27,7 @@ interface FileChange { path: string; additions?: number; deletions?: number }
       </div>
     } @else if (out()['action']) {
       <div class="row" style="gap: 8px; flex-wrap: wrap"><lucide-icon name="server" [size]="15" style="color: var(--blue)" /><span>{{ s('text') }}</span>@if (tests(); as t) { <span class="chip" [class.green]="!t.failed" [class.red]="!!t.failed">{{ t.passed }} passed · {{ t.failed }} failed</span> }
-        @if (out()['simulated']) { <span class="chip amber">simulated</span> } @if (s('url')) { <a [href]="s('url')" target="_blank" rel="noopener" class="small">Open on GitHub <lucide-icon name="external-link" [size]="11" /></a> }</div>
+        @if (out()['simulated']) { <span class="chip amber">simulated</span> } @if (s('url') && s('action').startsWith('github.')) { <a [href]="s('url')" target="_blank" rel="noopener" class="small">Open on GitHub <lucide-icon name="external-link" [size]="11" /></a> }</div>
       @if (checks().length) { <div class="files" data-testid="checks">@for (c of checks(); track c.name) { <div class="file"><lucide-icon [name]="good(c) ? 'circle-check' : 'circle-x'" [size]="13" [style.color]="good(c) ? 'var(--green)' : 'var(--red)'" /><span class="mono grow truncate">{{ c.name }}</span><span class="muted small">{{ c.conclusion || 'unfinished' }}</span>@if (c.url) { <a [href]="c.url" target="_blank" rel="noopener" class="small">details</a> }</div> }</div> }
     } @else if (s('error')) {
       <p class="err">{{ s('error') }}</p>

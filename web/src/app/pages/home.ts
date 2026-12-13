@@ -35,13 +35,14 @@ import { Overview, Run, Workflow } from '../core/types';
             <h2>Start with a workflow</h2>
             <p class="lead">“Ticket to tested change” carries a ticket to an approved specification, a coding agent's pull request, a reviewed change and a deployment to test — with a person deciding twice. It arrives with its three agents on the stub model, so it runs at once.</p>
             <button type="button" class="btn primary" style="margin-top: 16px" [disabled]="busy()" (click)="useTemplate()" data-testid="home-use-template"><lucide-icon name="plus" [size]="15" /> Create it</button>
+            <a class="btn quiet" style="margin: 16px 0 0 8px" routerLink="/workflows" data-testid="home-templates">See all templates</a>
           </div>
         }
       }
       @if (runs().length) {
         <div class="section-title">Recent runs</div>
         <div class="card"><table class="table"><tbody>
-          @for (r of runs(); track r.id) { <tr class="click" [routerLink]="'/runs/' + r.id"><td><div class="t">{{ r.title }}</div><div class="muted small">{{ r.workflow }} · started by {{ r.started_by || 'the platform' }}</div></td><td><span class="chip" [class]="'chip ' + chip(r.status)">{{ rw(r) }}</span></td><td class="muted small">{{ r.waiting_on.length ? r.waiting_on[0].label : '' }}</td><td class="num">{{ money(r.cost_usd) }}</td><td class="muted small" style="text-align: right">{{ ago(r.created_at) }}</td></tr> }
+          @for (r of runs(); track r.id) { <tr class="click" [routerLink]="'/runs/' + r.id"><td><div class="t">{{ r.title }}</div><div class="muted small">{{ r.workflow }} · started by {{ r.started_by || (r.trigger === 'webhook' ? 'an alert' : r.trigger === 'schedule' ? 'the schedule' : 'the platform') }}</div></td><td><span class="chip" [class]="'chip ' + chip(r.status)">{{ rw(r) }}</span></td><td class="muted small">{{ r.waiting_on.length ? r.waiting_on[0].label : '' }}</td><td class="num">{{ money(r.cost_usd) }}</td><td class="muted small" style="text-align: right">{{ ago(r.created_at) }}</td></tr> }
         </tbody></table></div>
       }
     </div>`,
