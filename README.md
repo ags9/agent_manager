@@ -19,11 +19,33 @@ from a ticket to a tested change, with a person deciding at the specification an
 
 ## What is real and what is simulated in this build
 
-Real: workspaces and memberships, token sign-in, the engine (runs, loops, waits, recovery), gates, roles, four-eyes, budgets, the scorecard and autonomy,
-the record, model calls through a real connection, the callback door for outside agents.
+Real: workspaces and memberships, token sign-in, the engine (runs, loops, waits, recovery), gates, roles, four-eyes,
+budgets, the scorecard and autonomy, the record, model calls through a real connection, and everything that goes
+through a GitHub connection (below).
 
-Simulated, and labeled so wherever it appears: the coding agent's pull request (`adapter: simulated`), CI, deploy
-and ticket comments (no connectors yet), and all text from the stub model.
+Simulated, and labeled so wherever it appears: the first template's coding agent (`adapter: simulated`) and its
+`system.action` steps (CI, deploy, ticket comment), and all text from the stub model.
+
+## GitHub
+
+A workspace connects GitHub under Workspace settings: a token, and the repositories it may be used for
+(github.com, or GitHub Enterprise Server by its API address). That list is the ceiling for the whole workspace and
+decides which token a step uses. Tokens are sealed in the database and never returned.
+
+- **Hand off to a coding agent** with `adapter: github` on the agent: the platform starts an Actions workflow in the
+  repository (`workflow: coding-agent.yml`) with the task and a branch, waits for it to end, and takes the pull request
+  on that branch as the change set. A job that comes back (failed checks, a send-back) goes to the same branch and
+  pull request. The agent needs the repository in its own scope (`repo:owner/name`), or nothing is sent.
+  `docs/github-coding-agent.yml` is an example of that workflow; the coding agent inside it is yours to choose.
+- **Wait for checks**: the check runs and commit statuses GitHub reports on the pull request, from Actions or any CI.
+- **Comment on pull request**, **Merge pull request** (GitHub's branch rules have the last word), and
+  **Run a GitHub workflow** (a deployment, for instance) and wait for its result.
+
+The template "Ticket to merged pull request (GitHub)" strings these together. Steps that wait on GitHub are looked at
+again every `AGENT_MANAGER_POLL_SECONDS` (15); no inbound webhook is needed.
+
+A token needs, on the listed repositories: read and write on Contents, Pull requests and Actions; read on Checks and
+Commit statuses. `backend/tools/mock_github.py` is a stand-in GitHub for development and tests.
 
 ## Workspaces
 
@@ -84,13 +106,13 @@ Create an account, create a workspace, then create the template workflow from th
 at once on the stub model.
 
 Settings are environment variables prefixed `AGENT_MANAGER_`: `DATABASE_URL`, `SECRET_KEY` (set this outside
-development), the `OIDC_*` values above, `ALLOW_LOCAL_SIGNIN`, `AUTONOMY_STREAK` (the default a workspace starts
+development; stored tokens and keys are sealed with it, so changing it means entering them again), the `OIDC_*` values above, `ALLOW_LOCAL_SIGNIN`, `AUTONOMY_STREAK` (the default a workspace starts
 with, 10), `MAX_VISITS_PER_NODE` (default 5), `TOKEN_MINUTES`.
 
 ## Checks
 
 ```bash
-cd backend && .venv/bin/python -m pytest tests -q     # 15 tests against agent_manager_test
+cd backend && .venv/bin/python -m pytest tests -q     # 21 tests against agent_manager_test
 cd web && npx ng lint && npx ng build
 ```
 

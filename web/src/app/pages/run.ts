@@ -3,7 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { LucideAngularModule } from 'lucide-angular';
 import { Api } from '../core/api';
-import { STATUS_CHIP, clock, usd, when, word } from '../core/format';
+import { STATUS_CHIP, clock, runWord, usd, when, word } from '../core/format';
 import { Toasts } from '../core/toast';
 import { Approval, Run, Step } from '../core/types';
 import { look, tone, toneSoft } from '../ui/icons';
@@ -17,12 +17,15 @@ import { OutputView } from '../ui/output';
       <div class="page wide" data-testid="page-run">
         <a class="back" routerLink="/runs"><lucide-icon name="arrow-left" [size]="14" /> Runs</a>
         <div class="page-head"><div class="grow"><div class="eyebrow">Run · <a [routerLink]="'/workflows/' + r.workflow_id">{{ r.workflow }}</a> v{{ r.workflow_version }}</div><h1>{{ r.title }}</h1>
-          <div class="row meta"><span class="chip" [class]="'chip ' + chip(r.status)" data-testid="run-status">{{ w(r.status) }}</span><span class="muted">started by {{ r.started_by || 'the platform' }} · {{ ago(r.created_at) }}</span><span class="muted">· cost <span class="mono">{{ money(r.cost_usd) }}</span></span></div>
+          <div class="row meta"><span class="chip" [class]="'chip ' + chip(r.status)" data-testid="run-status">{{ rw(r) }}</span><span class="muted">started by {{ r.started_by || 'the platform' }} · {{ ago(r.created_at) }}</span><span class="muted">· cost <span class="mono">{{ money(r.cost_usd) }}</span></span></div>
           @if (r.error) { <p class="err">{{ r.error }}</p> }</div>
           @if (live()) { <button type="button" class="btn danger" (click)="cancel()" data-testid="run-cancel"><lucide-icon name="x" [size]="14" /> Cancel run</button> }
         </div>
         @for (a of pending(); track a.id) {
           <a class="card pad gate" [routerLink]="'/inbox/' + a.id" data-testid="run-gate"><lucide-icon name="hand" [size]="18" /><div class="grow"><strong>Waiting on a person: {{ a.title }}</strong><div class="muted small">Needs the {{ a.required_role }} role{{ a.overdue ? ' · overdue' : '' }}</div></div><span class="btn warn sm">Open the decision</span></a>
+        }
+        @for (s of onGitHub(); track s.id) {
+          <div class="card pad gate hub" data-testid="run-github"><lucide-icon name="loader-circle" [size]="18" class="spin" /><div class="grow"><strong>Waiting on GitHub: {{ s.label }}</strong><div class="muted small">{{ s.kind === 'agent.external' ? 'The workflow of the coding agent is running. Its pull request is taken when the workflow ends.' : s.kind === 'github.checks' ? 'The checks on the pull request have not all finished.' : 'The workflow has not finished.' }} Looked at again every few seconds.</div></div></div>
         }
         @for (s of waitEvents(); track s.id) {
           <div class="card pad gate"><lucide-icon name="hourglass" [size]="18" /><div class="grow"><strong>Waiting for the event “{{ s.wait_event }}”</strong><div class="muted small">A connected system sends it; a person may send it by hand.</div></div><button type="button" class="btn sm" (click)="send(s.wait_event!)">Send it now</button></div>
@@ -37,7 +40,7 @@ import { OutputView } from '../ui/output';
                     <span class="kicon" [style.color]="toneOf(s.kind)" [style.background]="softOf(s.kind)"><lucide-icon [name]="iconOf(s.kind)" [size]="15" /></span>
                     <span class="grow"><strong>{{ s.label }}</strong>@if (s.attempt > 1) { <span class="muted small"> · attempt {{ s.attempt }}</span> }<span class="muted small sub">{{ s.agent ? s.agent + ' · ' : '' }}{{ at(s.started_at) }}{{ s.handle ? ' → ' + s.handle : '' }}</span></span>
                     @if (s.cost_usd) { <span class="mono muted">{{ money(s.cost_usd) }}</span> }
-                    <span class="chip" [class]="'chip ' + chip(stepStatus(s))">{{ w(stepStatus(s)) }}</span>
+                    <span class="chip" [class]="'chip ' + (onHub(s) ? 'blue' : chip(stepStatus(s)))">{{ sw(s) }}</span>
                     <lucide-icon [name]="open() === s.id ? 'chevron-down' : 'chevron-right'" [size]="15" class="muted" />
                   </button>
                   @if (open() === s.id) {
@@ -67,7 +70,7 @@ import { OutputView } from '../ui/output';
     } @else { <div class="page"><div class="empty">Loading…</div></div> }`,
   styles: [`
     .back { display: inline-flex; align-items: center; gap: 6px; color: var(--ink-3); font-size: 13px; margin-bottom: 14px; } .meta { margin-top: 12px; font-size: 13px; flex-wrap: wrap; } .err { color: var(--red); margin-top: 8px; }
-    .gate { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; border-left: 4px solid var(--amber); color: var(--ink); } .gate:hover { text-decoration: none; } .gate > lucide-icon { color: var(--amber); }
+    .gate { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; border-left: 4px solid var(--amber); color: var(--ink); } .gate:hover { text-decoration: none; } .gate > lucide-icon { color: var(--amber); } .gate.hub { border-left-color: var(--blue); } .gate.hub > lucide-icon { color: var(--blue); }
     .cols { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 24px; align-items: start; margin-top: 8px; }
     .steps { display: flex; flex-direction: column; gap: 8px; } .shead { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: none; background: none; color: var(--ink); font: 14px var(--sans); text-align: left; cursor: pointer; }
     .kicon { width: 30px; height: 30px; border-radius: 0; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; } .sub { display: block; }
@@ -81,6 +84,7 @@ export class RunPage {
   readonly run = signal<Run | null>(null); readonly open = signal<string | null>(null);
   readonly live = computed(() => ['running', 'waiting'].includes(this.run()?.status ?? ''));
   readonly pending = computed<Approval[]>(() => (this.run()?.approvals ?? []).filter((a) => a.status === 'pending'));
+  readonly onGitHub = computed<Step[]>(() => (this.run()?.steps ?? []).filter((s) => s.status === 'waiting' && (s.wait_event ?? '').startsWith('poll:')));
   readonly waitEvents = computed<Step[]>(() => (this.run()?.steps ?? []).filter((s) => s.status === 'waiting' && s.kind === 'control.wait'));
   constructor() {
     effect(() => { void this.load(this.id()); });
@@ -90,8 +94,11 @@ export class RunPage {
   async load(id: string) { try { this.run.set(await this.api.get<Run>(`/api/runs/${id}`)); } catch (e) { this.toasts.bad(Api.say(e, 'That run could not be loaded.')); } }
   async cancel() { try { await this.api.post(`/api/runs/${this.id()}/cancel`); this.toasts.ok('The run was cancelled.'); await this.load(this.id()); } catch (e) { this.toasts.bad(Api.say(e, 'The run could not be cancelled.')); } }
   async send(name: string) { try { await this.api.post(`/api/runs/${this.id()}/events`, { name }); await this.load(this.id()); } catch (e) { this.toasts.bad(Api.say(e, 'The event was refused.')); } }
+  onHub(s: Step) { return s.status === 'waiting' && (s.wait_event ?? '').startsWith('poll:'); }
+  rw(r: Run) { return runWord(r); }
+  sw(s: Step) { const st = this.stepStatus(s); return st === 'waiting' && (s.wait_event ?? '').startsWith('poll:') ? 'waiting on GitHub' : st === 'waiting' && s.kind === 'control.wait' ? 'waiting for an event' : word(st); }
   stepStatus(s: Step) { return s.kind === 'human.approval' && s.status === 'succeeded' && s.handle ? (s.handle === 'approved' ? (s.output['auto'] ? 'auto' : 'approved') : s.handle) : s.status; }
-  hasOut(s: Step) { return Object.keys(s.output ?? {}).length > 0; }
+  hasOut(s: Step) { return Object.keys(s.output ?? {}).filter((k) => k !== 'poll').length > 0; }
   json(o: unknown) { return JSON.stringify(o ?? {}, null, 2); }
   ago(s: string) { return when(s); } at(s: string) { return clock(s); } chip(s: string) { return STATUS_CHIP[s] ?? ''; } w(s: string) { return word(s); } money(n: number) { return usd(n); }
   iconOf(k: string) { return look(k).icon; } toneOf(k: string) { return tone(look(k).tone); } softOf(k: string) { return toneSoft(look(k).tone); }

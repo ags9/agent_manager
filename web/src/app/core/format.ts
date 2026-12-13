@@ -10,3 +10,11 @@ export function pct(n: number | null | undefined): string { return n === null ||
 export const STATUS_CHIP: Record<string, string> = { running: 'blue', waiting: 'amber', succeeded: 'green', failed: 'red', cancelled: '', pending: 'amber', approved: 'green', rejected: 'red', changes: 'amber', auto: 'violet', ready: 'green', draft: '', active: 'green', paused: 'amber' };
 export const STATUS_WORD: Record<string, string> = { waiting: 'waiting on a person', changes: 'sent back', auto: 'passed on record', pending: 'needs a decision' };
 export function word(status: string): string { return STATUS_WORD[status] ?? status; }
+
+/** A run's status in words. "Waiting" says on what: a person, or an outside system. */
+export function runWord(r: { status: string; waiting_on?: { kind: string; event: string | null }[] }): string {
+  if (r.status !== 'waiting') return word(r.status);
+  const on = r.waiting_on ?? [];
+  if (on.some((x) => x.kind === 'human.approval')) return word('waiting');
+  return on.some((x) => x.event === 'GitHub') ? 'waiting on GitHub' : on.length ? 'waiting for an event' : word('waiting');
+}

@@ -3,7 +3,7 @@ import { Router, RouterLink } from '@angular/router';
 import { LucideAngularModule } from 'lucide-angular';
 import { Api } from '../core/api';
 import { Auth } from '../core/auth';
-import { STATUS_CHIP, pct, usd, when, word } from '../core/format';
+import { runWord, STATUS_CHIP, pct, usd, when, word } from '../core/format';
 import { Toasts } from '../core/toast';
 import { Overview, Run, Workflow } from '../core/types';
 
@@ -41,7 +41,7 @@ import { Overview, Run, Workflow } from '../core/types';
       @if (runs().length) {
         <div class="section-title">Recent runs</div>
         <div class="card"><table class="table"><tbody>
-          @for (r of runs(); track r.id) { <tr class="click" [routerLink]="'/runs/' + r.id"><td><div class="t">{{ r.title }}</div><div class="muted small">{{ r.workflow }} · started by {{ r.started_by || 'the platform' }}</div></td><td><span class="chip" [class]="'chip ' + chip(r.status)">{{ w(r.status) }}</span></td><td class="muted small">{{ r.waiting_on.length ? r.waiting_on[0].label : '' }}</td><td class="num">{{ money(r.cost_usd) }}</td><td class="muted small" style="text-align: right">{{ ago(r.created_at) }}</td></tr> }
+          @for (r of runs(); track r.id) { <tr class="click" [routerLink]="'/runs/' + r.id"><td><div class="t">{{ r.title }}</div><div class="muted small">{{ r.workflow }} · started by {{ r.started_by || 'the platform' }}</div></td><td><span class="chip" [class]="'chip ' + chip(r.status)">{{ rw(r) }}</span></td><td class="muted small">{{ r.waiting_on.length ? r.waiting_on[0].label : '' }}</td><td class="num">{{ money(r.cost_usd) }}</td><td class="muted small" style="text-align: right">{{ ago(r.created_at) }}</td></tr> }
         </tbody></table></div>
       }
     </div>`,
@@ -60,5 +60,6 @@ export class Home {
   async load() { try { const [o, r] = await Promise.all([this.api.get<Overview>('/api/overview'), this.api.get<{ runs: Run[] }>('/api/runs', { limit: 8 })]); this.ov.set(o); this.runs.set(r.runs); } catch (e) { this.toasts.bad(Api.say(e, 'The overview could not be loaded.')); } }
   async useTemplate() { this.busy.set(true); try { const w = await this.api.post<Workflow>('/api/workflows', { name: 'Ticket to tested change', template: 'ticket_to_tested_change' }); void this.router.navigateByUrl(`/workflows/${w.id}`); } catch (e) { this.toasts.bad(Api.say(e, 'The workflow could not be created.')); } finally { this.busy.set(false); } }
   used(o: Overview) { return o.monthly_budget_usd ? Math.min(100, (o.spend_month_usd / o.monthly_budget_usd) * 100) : o.monthly_budget_usd === 0 ? 100 : 0; }
+  rw(r: Run) { return runWord(r); }
   pc(n: number | null) { return pct(n); } money(n: number) { return usd(n); } ago(s: string) { return when(s); } chip(s: string) { return STATUS_CHIP[s] ?? ''; } w(s: string) { return word(s); }
 }

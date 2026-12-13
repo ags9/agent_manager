@@ -20,6 +20,9 @@ class Completion:
     model: str
 
 
+from app.vault import unseal  # noqa: E402
+
+
 class ProviderError(Exception):
     pass
 
@@ -79,12 +82,13 @@ def complete(conn: ModelConnection | None, task: str, instructions: str, prompt:
     if provider == "stub":
         text = _stub(task, instructions, prompt, context)
         return Completion(text, _estimate(instructions + prompt), _estimate(text), "stub")
-    if not conn.api_key:
+    key = unseal(conn.api_key)
+    if not key:
         raise ProviderError(f"The connection '{conn.name}' has no key.")
     try:
         if provider == "anthropic":
             r = httpx.post((conn.base_url or "https://api.anthropic.com").rstrip("/") + "/v1/messages", timeout=120,
-                           headers={"x-api-key": conn.api_key, "anthropic-version": "2023-06-01"},
+                           headers={"x-api-key": key, "anthropic-version": "2023-06-01"},
                            json={"model": conn.model, "max_tokens": 4000, "system": instructions or "You are a careful assistant.",
                                  "messages": [{"role": "user", "content": prompt}]})
             r.raise_for_status()
@@ -94,7 +98,7 @@ def complete(conn: ModelConnection | None, task: str, instructions: str, prompt:
             return Completion(text, u.get("input_tokens", _estimate(prompt)), u.get("output_tokens", _estimate(text)), conn.model)
         if provider == "openai_compatible":
             r = httpx.post(conn.base_url.rstrip("/") + "/v1/chat/completions", timeout=120,
-                           headers={"authorization": f"Bearer {conn.api_key}"},
+                           headers={"authorization": f"Bearer {key}"},
                            json={"model": conn.model, "messages": [{"role": "system", "content": instructions or "You are a careful assistant."},
                                                                     {"role": "user", "content": prompt}]})
             r.raise_for_status()

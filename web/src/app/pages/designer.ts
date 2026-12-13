@@ -134,7 +134,7 @@ const WARN = ['changes', 'else'], BAD = ['rejected', 'failed'];
     } @else { <div class="page"><div class="empty">Loading…</div></div> }`,
   styles: [`
     .designer { display: flex; flex-direction: column; height: 100vh; } .bar { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 16px; border-bottom: 1px solid var(--border-default); background: var(--bg-surface); }
-    .name { border: 1px solid transparent; background: none; font: 700 22px var(--font-display); letter-spacing: -0.02em; color: var(--ink); padding: 4px 8px; border-radius: 0; width: 340px; outline: none; } .name:hover:not(:disabled), .name:focus { border-color: var(--line-2); background: var(--surface); }
+    .name { border: 1px solid transparent; background: none; font: 700 22px var(--font-display); letter-spacing: -0.02em; color: var(--ink); padding: 4px 8px; border-radius: 0; width: 480px; outline: none; } .name:hover:not(:disabled), .name:focus { border-color: var(--line-2); background: var(--surface); }
     .issuesbtn { color: var(--amber); border-color: color-mix(in srgb, var(--amber) 40%, var(--line)); }
     .work { flex: 1; min-height: 0; display: flex; } .palette { width: 216px; flex-shrink: 0; overflow-y: auto; padding: 14px 12px; border-right: 1px solid var(--border-default); background: var(--bg-surface); } .palette .eyebrow { margin: 12px 4px 6px; } .palette .eyebrow:first-child { margin-top: 0; }
     .pal { display: flex; align-items: center; gap: 9px; width: 100%; padding: 4px 6px; border: 1px solid transparent; background: none; color: var(--text-secondary); font: 400 13px var(--sans); cursor: pointer; text-align: left; } .pal:hover { background: var(--bg-card); border-color: var(--border-default); color: var(--text-primary); }
@@ -213,12 +213,13 @@ export class Designer {
     const c = n.config;
     if (n.kind.startsWith('agent.')) return this.agents().find((a) => a.id === c['agent_id'])?.name ?? 'No agent picked';
     if (n.kind === 'human.approval') return `${c['role'] ?? 'approver'} decides · ${c['gate'] === 'by_track_record' ? 'by track record' : 'every time'}`;
+    if (n.kind.startsWith('github.')) return String(c['workflow'] ?? c['repository'] ?? 'GitHub');
     if (n.kind === 'system.action') return String(c['action'] ?? 'No action picked');
     if (n.kind === 'control.wait') return String(c['event'] ?? '');
     if (n.kind === 'notify') return `to ${c['to_role'] ?? 'starter'}`;
     return this.kind(n)?.label ?? '';
   }
-  refOf(n: WfNode) { return n.kind === 'trigger.manual' ? '{{inputs.name}}' : `{{steps.${n.id}.${n.kind === 'agent.external' ? 'summary' : n.kind === 'human.approval' ? 'note' : 'text'}}}`; }
+  refOf(n: WfNode) { return n.kind === 'trigger.manual' ? '{{inputs.name}}' : `{{steps.${n.id}.${n.kind === 'agent.external' ? 'pull_request.number' : n.kind === 'human.approval' ? 'note' : 'text'}}}`; }
   iconOf(k: string) { return look(k).icon; } toneOf(k: string) { return tone(look(k).tone); } softOf(k: string) { return toneSoft(look(k).tone); }
   others(n: WfNode) { return this.nodes().filter((o) => o.id !== n.id && !this.kind(o)?.entry); }
   agentsOf(f: Field) { return this.agents().filter((a) => !f.agent_kind || a.kind === f.agent_kind); }

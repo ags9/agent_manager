@@ -1,0 +1,60 @@
+# An example of the workflow Agent Manager starts when a step hands a job to a coding agent through GitHub.
+# Copy it to .github/workflows/coding-agent.yml in the repository (the file name is what the agent's adapter names:
+# "workflow: coding-agent.yml"), and replace the marked step with the coding agent your organization uses.
+#
+# The contract is small:
+#   - Agent Manager dispatches this workflow with the inputs below.
+#   - The workflow leaves its work as a pull request whose head is the branch it was given
+#     (on a later attempt the branch and the pull request already exist: push to the same branch).
+#   - When the workflow run ends successfully, Agent Manager takes the open pull request on that branch as the
+#     change set. A failed run, or a successful run with no new commit, fails the step.
+#
+# This file is an example and has not been run against your repository.
+name: Coding agent
+on:
+  workflow_dispatch:
+    inputs:
+      task:    { description: "What to build: the specification, and any feedback from failed checks or the approver", required: true }
+      branch:  { description: "The branch to work on and open the pull request from", required: true }
+      title:   { description: "The pull request title", required: false }
+      run:     { description: "The Agent Manager run this job belongs to", required: false }
+      attempt: { description: "1 on the first hand-off, higher when the job comes back", required: false }
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  implement:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+
+      - name: Work on the given branch
+        run: |
+          git fetch origin "${{ inputs.branch }}" && git checkout "${{ inputs.branch }}" || git checkout -b "${{ inputs.branch }}"
+
+      # ── Replace this step with your coding agent. It receives the task and must leave its changes in the working tree. ──
+      - name: Run the coding agent
+        env:
+          TASK: ${{ inputs.task }}
+        run: |
+          echo "No coding agent is configured in this example." >&2
+          exit 1
+
+      - name: Commit and push
+        run: |
+          git config user.name "coding-agent"
+          git config user.email "coding-agent@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && { echo "The agent changed nothing." >&2; exit 1; }
+          git commit -m "${{ inputs.title || 'Change from the coding agent' }} (attempt ${{ inputs.attempt || '1' }})"
+          git push origin "${{ inputs.branch }}"
+
+      - name: Open the pull request if there is none yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr view "${{ inputs.branch }}" >/dev/null 2>&1 || gh pr create --head "${{ inputs.branch }}" --title "${{ inputs.title || 'Change from the coding agent' }}" --body "Opened by the coding agent for Agent Manager run ${{ inputs.run }}."

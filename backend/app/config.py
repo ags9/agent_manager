@@ -17,13 +17,15 @@ class Settings(BaseSettings):
     oidc_email_claim: str = "email"
     oidc_name_claim: str = "name"
     allow_local_signin: bool = True
+    # How often a step that waits on an outside system (a pull request, checks, a workflow) looks again.
+    poll_seconds: float = 15.0
     # The worker advances runs every few seconds; the API also advances a run inline when it is started or decided.
     worker_interval_seconds: float = 2.0
     # How many consecutive unchanged approvals make an agent eligible to work a task without a gate (a workspace may set its own).
     autonomy_streak: int = 10
     # No node may run more often than this within one run (loops must end).
     max_visits_per_node: int = 5
-    version: str = "0.2.0"
+    version: str = "0.3.0"
 
 
 settings = Settings()

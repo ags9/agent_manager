@@ -82,6 +82,21 @@ class ModelConnection(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class Connector(Base):
+    """A workspace's connection to an outside system (GitHub so far). The secret is sealed and never returned."""
+    __tablename__ = "connectors"
+    id: Mapped[uuid.UUID] = pk()
+    workspace_id: Mapped[uuid.UUID] = fk("workspaces.id")
+    kind: Mapped[str] = mapped_column(String(40), default="github")
+    name: Mapped[str] = mapped_column(String(200))
+    base_url: Mapped[str] = mapped_column(String(500), default="")
+    secret: Mapped[str] = mapped_column(Text, default="")
+    config: Mapped[dict] = mapped_column(J, default=dict)          # github: {repositories: ["owner/name", …]}
+    last_check: Mapped[dict | None] = mapped_column(J, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
 class Agent(Base):
     __tablename__ = "agents"
     __table_args__ = (UniqueConstraint("workspace_id", "slug"),)

@@ -36,7 +36,7 @@ def run_out(db: Session, r: Run, full: bool = True) -> dict:
            "cost_usd": r.cost_usd, "error": r.error, "started_by": starter.name if starter else None,
            "created_at": r.created_at.isoformat(), "finished_at": r.finished_at.isoformat() if r.finished_at else None}
     waiting = db.scalars(select(Step).where(Step.run_id == r.id, Step.status == "waiting")).all()
-    out["waiting_on"] = [{"label": s.label, "kind": s.kind, "event": s.wait_event} for s in waiting]
+    out["waiting_on"] = [{"label": s.label, "kind": s.kind, "event": s.wait_event if s.kind == "control.wait" else "GitHub" if (s.wait_event or "").startswith("poll:") else None} for s in waiting]
     if full:
         agents = {a.id: a.name for a in db.scalars(select(Agent).where(Agent.workspace_id == r.workspace_id))}
         out["inputs"] = r.inputs or {}

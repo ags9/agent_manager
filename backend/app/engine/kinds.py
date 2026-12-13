@@ -2,6 +2,8 @@
 its panels from it, the validator checks a definition against it, and the executor dispatches on it."""
 
 # field types: text · textarea · number · select · toggle · agent · node · nodes · inputs
+_REPO = {"key": "repository", "label": "Repository", "type": "text", "required": True, "help": "owner/name. It must be listed on one of this workspace's GitHub connections."}
+_NUMBER = {"key": "number", "label": "Pull request number", "type": "text", "required": True, "help": "Usually from the coding step: {{steps.code.pull_request.number}}"}
 KINDS: dict[str, dict] = {
     "trigger.manual": {
         "label": "Start", "category": "trigger", "entry": True, "handles": ["out"],
@@ -19,7 +21,7 @@ KINDS: dict[str, dict] = {
     },
     "agent.external": {
         "label": "Hand off to a coding agent", "category": "agent", "handles": ["out", "failed"],
-        "description": "A job handed to an outside coding agent. The deliverable is a change set: a branch, a diff, a pull request.",
+        "description": "A job handed to an outside coding agent. The deliverable is a change set: a branch, a diff, a pull request. How the job travels is set on the agent: simulated, a callback, or GitHub.",
         "fields": [
             {"key": "agent_id", "label": "Agent", "type": "agent", "agent_kind": "external", "required": True},
             {"key": "task", "label": "Task name", "type": "text", "required": True},
@@ -52,6 +54,32 @@ KINDS: dict[str, dict] = {
             {"key": "detail", "label": "Detail", "type": "textarea"},
             {"key": "simulate_result", "label": "Simulated result", "type": "select", "options": ["pass", "fail"], "default": "pass", "help": "Only used while the action is simulated."},
         ],
+    },
+    "github.checks": {
+        "label": "Wait for checks", "category": "system", "handles": ["ok", "failed"],
+        "description": "Waits for the checks GitHub reports on a pull request — Actions and any other CI that reports there — and goes on by their result.",
+        "fields": [_REPO, _NUMBER,
+                   {"key": "timeout_minutes", "label": "Give up after (minutes)", "type": "number", "default": 30},
+                   {"key": "when_none", "label": "If no checks are reported", "type": "select", "options": ["fail", "pass"], "default": "fail", "help": "Decided three minutes after the step starts."}],
+    },
+    "github.comment": {
+        "label": "Comment on pull request", "category": "system", "handles": ["ok", "failed"],
+        "description": "Posts a comment on a pull request or an issue, for example an agent's review.",
+        "fields": [_REPO, _NUMBER | {"label": "Pull request or issue number"}, {"key": "body", "label": "Comment", "type": "textarea", "required": True}],
+    },
+    "github.merge": {
+        "label": "Merge pull request", "category": "system", "handles": ["ok", "failed"],
+        "description": "Merges a pull request. GitHub's own branch rules still apply: if they refuse, the step fails and says why.",
+        "fields": [_REPO, _NUMBER, {"key": "method", "label": "Method", "type": "select", "options": ["squash", "merge", "rebase"], "default": "squash"}],
+    },
+    "github.dispatch": {
+        "label": "Run a GitHub workflow", "category": "system", "handles": ["ok", "failed"],
+        "description": "Starts an Actions workflow that has a workflow_dispatch trigger — a deployment, for instance — and waits for its result.",
+        "fields": [_REPO,
+                   {"key": "workflow", "label": "Workflow file", "type": "text", "required": True, "help": "The file name under .github/workflows, e.g. deploy.yml"},
+                   {"key": "ref", "label": "Branch or tag", "type": "text", "help": "Empty: the repository's default branch."},
+                   {"key": "inputs", "label": "Inputs (JSON)", "type": "textarea", "help": "e.g. {\"environment\": \"test\"}"},
+                   {"key": "timeout_minutes", "label": "Give up after (minutes)", "type": "number", "default": 30}],
     },
     "control.branch": {
         "label": "Branch", "category": "control", "handles": ["then", "else"],

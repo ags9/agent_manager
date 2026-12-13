@@ -11,6 +11,7 @@ from app.engine.record import person, record
 from app.engine.scorecard import scorecard, task_record
 from app.errors import Refusal
 from app.policy import policy
+from app.vault import seal, unseal
 from app.models import Agent, AutonomyPolicy, Membership, ModelConnection, User
 from app.security import Member, current_member, require
 
@@ -19,7 +20,7 @@ PROVIDERS = ["stub", "anthropic", "openai_compatible"]
 
 
 def conn_out(c: ModelConnection) -> dict:
-    return {"id": str(c.id), "name": c.name, "provider": c.provider, "model": c.model, "base_url": c.base_url, "key_set": bool(c.api_key),
+    return {"id": str(c.id), "name": c.name, "provider": c.provider, "model": c.model, "base_url": c.base_url, "key_set": bool(unseal(c.api_key)),
             "usd_per_1k_input": c.usd_per_1k_input, "usd_per_1k_output": c.usd_per_1k_output}
 
 
@@ -64,7 +65,7 @@ def add_connection(body: ConnectionIn, user: Member = Depends(require("lead")), 
         raise Refusal(422, "PROVIDER-UNKNOWN", f"Providers are {', '.join(PROVIDERS)}.")
     if body.provider == "openai_compatible" and not body.base_url:
         raise Refusal(422, "BASE-URL-REQUIRED", "An OpenAI-compatible connection needs its base URL.")
-    c = ModelConnection(workspace_id=user.workspace_id, name=body.name.strip(), provider=body.provider, model=body.model, base_url=body.base_url, api_key=body.api_key or "",
+    c = ModelConnection(workspace_id=user.workspace_id, name=body.name.strip(), provider=body.provider, model=body.model, base_url=body.base_url, api_key=seal(body.api_key),
                         usd_per_1k_input=body.usd_per_1k_input, usd_per_1k_output=body.usd_per_1k_output)
     db.add(c)
     record(db, user.workspace_id, "connection.added", f"Model connection added: {c.name} ({c.provider})", **person(user))
@@ -80,7 +81,7 @@ def update_connection(cid: uuid.UUID, body: ConnectionIn, user: Member = Depends
     c.name, c.provider, c.model, c.base_url = body.name.strip(), body.provider, body.model, body.base_url
     c.usd_per_1k_input, c.usd_per_1k_output = body.usd_per_1k_input, body.usd_per_1k_output
     if body.api_key:          # blank keeps the key held; it is never echoed
-        c.api_key = body.api_key
+        c.api_key = seal(body.api_key)
     record(db, user.workspace_id, "connection.changed", f"Model connection changed: {c.name}", **person(user))
     db.commit()
     return conn_out(c)

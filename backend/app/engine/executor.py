@@ -17,23 +17,13 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.config import settings
-from app.engine import providers
+from app.engine import github_steps, providers
 from app.engine.kinds import KINDS, default_handle
+from app.engine.outcomes import StepFailed, Waiting
 from app.engine.record import notify, record
 from app.engine.render import render
 from app.models import Agent, Approval, AutonomyPolicy, ModelConnection, Run, Step, User, Workspace, now
 from app.policy import policy
-
-
-class StepFailed(Exception):
-    def __init__(self, code: str, message: str):
-        self.code, self.message = code, message
-        super().__init__(f"{code}: {message}")
-
-
-class Waiting(Exception):
-    def __init__(self, event: str | None = None):
-        self.event = event
 
 
 # ── helpers ─────────────────────────────────────────────────────────────────
@@ -122,6 +112,9 @@ def _run_agent_external(db: Session, run: Run, step: Step, cfg: dict) -> tuple[d
     step.input = job
     record(db, run.workspace_id, "agent.job_sent", f"Job handed to {agent.name}: {step.task} in {repo}", actor_kind="system", run_id=run.id, step_id=step.id, data=job)
     adapter = (agent.instructions or "").strip().lower()
+    if adapter.startswith("adapter: github"):
+        # A coding agent that runs as an Actions workflow in the repository: real branch, real pull request.
+        return github_steps.hand_off(db, run, step, agent, repo.strip(), instruction, (run.state or {}).get("steps", {}).get(step.node_id))
     if adapter.startswith("adapter: callback"):
         # A real outside agent: it does the work in its own time and reports to the callback door.
         step.wait_event = f"external:{step.id}"
@@ -235,7 +228,12 @@ def _run_trigger(db: Session, run: Run, step: Step, cfg: dict) -> tuple[dict, st
     return dict(run.inputs or {}), "out"
 
 
-RUNNERS = {"trigger.manual": _run_trigger, "agent.task": _run_agent_task, "agent.external": _run_agent_external, "human.approval": _run_approval,
+def _github(fn):
+    return lambda db, run, step, cfg: fn(db, run, step, cfg, _context(run))
+
+
+RUNNERS = {"github.checks": _github(github_steps.run_checks), "github.comment": _github(github_steps.run_comment), "github.merge": _github(github_steps.run_merge),
+           "github.dispatch": _github(github_steps.run_dispatch), "trigger.manual": _run_trigger, "agent.task": _run_agent_task, "agent.external": _run_agent_external, "human.approval": _run_approval,
            "system.action": _run_system_action, "control.branch": _run_branch, "control.wait": _run_wait, "notify": _run_notify}
 
 
@@ -342,6 +340,37 @@ def complete_step(db: Session, run: Run, step: Step, output: dict, handle: str) 
     return advance(db, run)
 
 
+def fail_waiting(db: Session, run: Run, step: Step, code: str, message: str) -> Run:
+    """A waiting step gives up (a timeout, a refusal from the outside system); the run follows its `failed` way out, or ends."""
+    step.status = "running"
+    _fail_step(db, run, step, code, message)
+    return advance(db, run)
+
+
+def poll_waiting(db: Session) -> int:
+    """Look again at every step that waits on an outside system and is due a look."""
+    n = 0
+    for step in db.scalars(select(Step).where(Step.status == "waiting", Step.wait_event.like("poll:%"))).all():
+        run = db.get(Run, step.run_id)
+        if not run or run.status not in ("running", "waiting"):
+            continue
+        due = ((step.output or {}).get("poll") or {}).get("next_at")
+        if due and now() < datetime.fromisoformat(due):
+            continue
+        try:
+            done = github_steps.look(db, run, step)
+            if done:
+                complete_step(db, run, step, done[0], done[1])
+                n += 1
+            else:
+                flag_modified(step, "output")
+                db.commit()
+        except StepFailed as f:
+            fail_waiting(db, run, step, f.code, f.message)
+            n += 1
+    return n
+
+
 def start_run(db: Session, workflow, inputs: dict, user: User | None, title: str | None = None) -> Run:
     entry = next((n for n in workflow.definition.get("nodes", []) if KINDS.get(n["kind"], {}).get("entry")), None)
     run = Run(workspace_id=workflow.workspace_id, workflow_id=workflow.id, workflow_name=workflow.name, workflow_version=workflow.version,
@@ -371,11 +400,13 @@ def escalate_overdue(db: Session) -> int:
 
 
 def tick(db: Session) -> int:
-    """The worker's pass: carry any run left with a frontier (a restart mid-run), then check overdue approvals."""
+    """The worker's pass: carry any run left with a frontier (a restart mid-run), look again at steps waiting on an
+    outside system, then check overdue approvals."""
     n = 0
     for run in db.scalars(select(Run).where(Run.status == "running")).all():
         if run.frontier:
             advance(db, run)
             n += 1
+    n += poll_waiting(db)
     escalate_overdue(db)
     return n

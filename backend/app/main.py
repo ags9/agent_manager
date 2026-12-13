@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.api import agents, auth, runs, workflows, workspaces
+from app.api import agents, auth, connectors, runs, workflows, workspaces
 from app.config import settings
 from app.db import SessionLocal
 from app.engine.executor import tick
@@ -50,5 +50,5 @@ def health():
     return {"status": "ok", "name": "Agent Manager", "version": settings.version}
 
 
-for r in (auth.router, workspaces.router, agents.router, workflows.router, runs.router):
+for r in (auth.router, workspaces.router, connectors.router, agents.router, workflows.router, runs.router):
     app.include_router(r)
